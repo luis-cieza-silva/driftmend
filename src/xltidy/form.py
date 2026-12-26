@@ -79,6 +79,8 @@ class Form:
     scale: int | None = None
     # What the rows are, simplified, and as they are written.
     row_labels: dict[str, str] = field(default_factory=dict)
+    # The different texts, simplified, of each column that has mostly texts, by index.
+    texts: dict[int, frozenset[str]] = field(default_factory=dict)
     # There is another table below, with its own header, that is not described.
     has_more_tables: bool = False
 
@@ -181,6 +183,7 @@ def describe(sheet: Sheet) -> Form | None:
         for column, text in cells.rows[row].items()
         if column in labels and isinstance(text, str) and simplify(text)
     }
+    form.texts = _find_texts(cells, data)
     form.has_more_tables = any(_is_header(cells, row, labels, form) for row in data)
     header_texts = [name for column in form.columns for name in column.names]
     for text in [*form.titles, *header_texts]:
@@ -188,6 +191,29 @@ def describe(sheet: Sheet) -> Form | None:
             form.unit, form.scale = find_unit_phrase(text) or text, scale
             break
     return form
+
+
+def _find_texts(cells: _Cells, data: list[int]) -> dict[int, frozenset[str]]:
+    """Return what the columns of texts say, to know them if their name changes."""
+    found, others = defaultdict(set), Counter()
+    count = Counter()
+    for row in data:
+        for column, value in cells.rows[row].items():
+            text = (
+                simplify(_FOOTNOTE.sub("", value))
+                if isinstance(value, str) and not is_mark(value)
+                else ""
+            )
+            if text:
+                found[column].add(text)
+                count[column] += 1
+            else:
+                others[column] += 1
+    return {
+        column: frozenset(texts)
+        for column, texts in found.items()
+        if count[column] > others[column]
+    }
 
 
 def _find_first_data_row(cells: _Cells) -> int:

@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
+from enum import StrEnum
 from pathlib import Path
 
 from xltidy._dates import find_latest_year_month, hide_periods
@@ -21,6 +22,12 @@ EXTENSIONS = frozenset({".xls", ".xlsx", ".xlsm", ".xlsb", ".ods"})
 _SAME_NAME = 0.6
 # With less than this in common, the sheets are of other reports.
 _SAME_REPORT = 0.3
+# With fewer different texts, two columns can have the same ones by chance.
+_ENOUGH_TEXTS = 4
+# Two columns with this part of their texts in common have the same content. Below the
+# second one, they have other content.
+_SAME_TEXTS = 0.8
+_OTHER_TEXTS = 0.3
 
 
 @dataclass(slots=True)
@@ -67,10 +74,43 @@ class File:
         )
 
 
+class Doubt(StrEnum):
+    """Why two columns are perhaps not the same one."""
+
+    OTHER_PERIOD = "The name has another period"
+    OTHER_NAME = "The name is another one, and the content does not say if it is it"
+    OTHER_WORDS = (
+        "The texts are the same, but the name is not a short form of the other"
+    )
+    OTHER_TEXTS = "The texts are other ones"
+    SEVERAL = "Other new columns have the same texts too"
+    REPEATED = "The name is in several columns, and not in as many as before"
+
+
+@dataclass(frozen=True, slots=True)
+class Shared:
+    """How many texts two columns have in common, of those of the one with more."""
+
+    count: int
+    total: int
+
+    @property
+    def part(self) -> float:
+        return self.count / self.total
+
+
 @dataclass(frozen=True, slots=True)
 class Pair:
     before: Column
     after: Column
+    # None if it is surely the same column.
+    doubt: Doubt | None = None
+    # None if one of them does not have enough texts to compare.
+    texts: Shared | None = None
+
+    @property
+    def is_sure(self) -> bool:
+        return self.doubt is None
 
     @property
     def offset(self) -> int:
@@ -91,9 +131,24 @@ class SheetChange:
     renamed: list[Pair] = field(default_factory=list)
     # The name changes only in capital letters, accents, punctuation or footnotes.
     restyled: list[Pair] = field(default_factory=list)
+    # The columns that are gone and the new ones with their same texts. Which one takes
+    # its place, if any, is not sure.
+    candidates: list[tuple[Column, list[Column]]] = field(default_factory=list)
     is_other_report: bool = False
     new_rows: list[str] = field(default_factory=list)
     gone_rows: list[str] = field(default_factory=list)
+
+    @property
+    def refilled(self) -> list[Pair]:
+        """Return the columns with the same name and other texts."""
+        return [
+            pair
+            for pair in self.find_doubtful(Doubt.OTHER_TEXTS)
+            if pair.before.key == pair.after.key
+        ]
+
+    def find_doubtful(self, doubt: Doubt) -> list[Pair]:
+        return [pair for pair in self.pairs if pair.doubt is doubt]
 
     @property
     def moved(self) -> list[Pair]:
@@ -145,7 +200,7 @@ class SheetChange:
     def is_change(self) -> bool:
         return (
             self.is_other_form
-            or bool(self.restyled)
+            or bool(self.restyled or self.refilled)
             or self.has_other_sheet_name
             or self.has_other_unit
         )
@@ -372,6 +427,7 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     if len(pairs) < total * _SAME_REPORT:
         change.is_other_report = True
         return change
+    pairs = [pair for pair in pairs if not _is_replaced(pair, before, after)]
     paired_before = {pair.before.index for pair in pairs}
     paired_after = {pair.after.index for pair in pairs}
     gone = [c for c in before.columns if c.index not in paired_before]
@@ -386,8 +442,21 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
             pairs.append(Pair(column, found))
             gone.remove(column)
             new.remove(found)
+    pairs += _pair_by_texts(before, after, gone, new)
+    pairs = _judge(pairs, before, after)
     change.pairs = sorted(pairs, key=lambda pair: pair.after.index)
     change.new, change.gone = new, gone
+    # A new column can also be in a pair that is not sure.
+    others = [
+        *new,
+        *(p.after for p in pairs if p.before.key != p.after.key and not p.is_sure),
+    ]
+    others.sort(key=lambda column: column.index)
+    change.candidates = [
+        (column, same)
+        for column in gone
+        if (same := _find_same_texts(column, others, before, after))
+    ]
     for pair in change.pairs:
         if pair.before.key != pair.after.key:
             change.renamed.append(pair)
@@ -397,6 +466,102 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     change.new_rows = [labels[1][key] for key in labels[1] if key not in labels[0]]
     change.gone_rows = [labels[0][key] for key in labels[0] if key not in labels[1]]
     return change
+
+
+def _is_replaced(pair: Pair, before: Form, after: Form) -> bool:
+    """Tell whether another column took the place: other name and other texts."""
+    if pair.before.key == pair.after.key:
+        return False
+    texts = _compare_texts(pair, before, after)
+    return (
+        texts is not None
+        and texts.part < _OTHER_TEXTS
+        and _measure_likeness(pair.before, pair.after) < _SAME_NAME
+    )
+
+
+def _pair_by_texts(
+    before: Form, after: Form, gone: list[Column], new: list[Column]
+) -> list[Pair]:
+    """Pair, and take out of both lists, the columns that moved with a shorter name."""
+    pairs = []
+    for column in list(gone):
+        same = _find_same_texts(column, new, before, after)
+        if len(same) == 1 and _is_short_form(column, same[0]):
+            pairs.append(Pair(column, same[0]))
+            gone.remove(column)
+            new.remove(same[0])
+    return pairs
+
+
+def _find_same_texts(
+    column: Column, others: list[Column], before: Form, after: Form
+) -> list[Column]:
+    return [
+        other
+        for other in others
+        if (shared := _compare_texts(Pair(column, other), before, after))
+        and shared.part >= _SAME_TEXTS
+    ]
+
+
+def _compare_texts(pair: Pair, before: Form, after: Form) -> Shared | None:
+    some = before.texts.get(pair.before.index, frozenset())
+    others = after.texts.get(pair.after.index, frozenset())
+    if min(len(some), len(others)) < _ENOUGH_TEXTS:
+        return None
+    return Shared(len(some & others), max(len(some), len(others)))
+
+
+def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
+    """Say if the columns of each pair are surely the same one, and if not, why."""
+    known = {column.key for column in before.columns}
+    others = [column for column in after.columns if column.key not in known]
+    counts = [
+        Counter(column.exact_key for column in form.columns) for form in (before, after)
+    ]
+    judged = []
+    for pair in pairs:
+        texts = _compare_texts(pair, before, after)
+        name = pair.before.exact_key
+        doubt = None
+        if texts and texts.part < _OTHER_TEXTS:
+            doubt = Doubt.OTHER_TEXTS
+        elif pair.before.key != pair.after.key:
+            if not texts or texts.part < _SAME_TEXTS:
+                doubt = Doubt.OTHER_NAME
+            elif not _is_short_form(pair.before, pair.after):
+                doubt = Doubt.OTHER_WORDS
+            elif len(_find_same_texts(pair.before, others, before, after)) > 1:
+                doubt = Doubt.SEVERAL
+        elif name != pair.after.exact_key:
+            doubt = Doubt.OTHER_PERIOD
+        elif name and counts[0][name] != counts[1][name]:
+            doubt = Doubt.REPEATED
+        judged.append(Pair(pair.before, pair.after, doubt, texts))
+    return judged
+
+
+def _is_short_form(a: Column, b: Column) -> bool:
+    """Tell whether a name is the other one with shorter words: "Dept.", "Department".
+
+    With other words it can be another thing: "Dept. of destination".
+    """
+    names = [a.exact_key.split(), b.exact_key.split()]
+    return (
+        bool(names[0])
+        and len(names[0]) == len(names[1])
+        and all(
+            _is_short_word(*sorted(words, key=len))
+            for words in zip(*names, strict=True)
+        )
+    )
+
+
+def _is_short_word(short: str, long: str) -> bool:
+    """Tell whether the letters of a word are in the other one, in the same order."""
+    letters = iter(long)
+    return short[0] == long[0] and all(letter in letters for letter in short)
 
 
 def _write(column: Column) -> str:
