@@ -79,7 +79,15 @@ What changed in sales_2024.xlsx (before: sales_2023.xlsx)
 - **Not changes:** other figures, dates, notes and rows. A table with the last five years, each time others, has the same form.
 - **Not compared:** a file that cannot be read appears with the reason. If a sheet has no header, or another table below with its own header, it says so.
 
-Columns are found by their names, with all the lines of the header, and not by their letters. The order comes from the dates in the names or the titles of the files; if one has none, it is the order of the names.
+Columns are found by their names, with all the lines of the header, and not by their letters. If a name changes, `compare` also looks at the texts of the column:
+
+- **The same column:** "Department" is now "Dept.", and the texts are the same.
+- **To check:** the name has other words, such as "Dept. of destination", or several new columns have the same texts, or the column has figures, which change every time.
+- **Another column:** "Dept. in charge" took its place and has other texts. Then one is gone and the other is new.
+
+It also says if a column keeps its name but has other texts. A name where only the year or the month changes is not a change, but it is said at the end, because a script that looks for the exact name does not find it.
+
+The order comes from the dates in the names or the titles of the files; if one has none, it is the order of the names.
 
 The exit code is 0 if all the files have the same form, 1 if something changed, and 2 if a file could not be compared. Use `--json` to get every column in a program.
 
@@ -324,6 +332,8 @@ Un reporte que sale cada mes o cada año a veces cambia: una columna nueva mueve
 
 - **Son cambios:** columnas nuevas, quitadas, movidas o con otro nombre, la unidad, las hojas, el tipo de archivo y la fila donde empiezan el encabezado o los datos.
 - **No son cambios:** otras cifras, fechas, notas y filas.
+- **Cuando cambia un nombre,** también mira los textos de la columna. Si «Departamento» pasa a «Dpto.» y los textos coinciden, es la misma. Si el nombre trae otras palabras, como «Dpto. de destino», o la columna es de cifras, pide revisarla. Si otra columna con otros textos ocupó su lugar, dice que una se quitó y la otra es nueva.
+- **También avisa** si una columna conserva su nombre pero tiene otros textos, y si en un nombre solo cambió el año o el mes.
 - **Sin comparar:** un archivo que no se puede leer aparece con el motivo. Si una hoja no tiene encabezado, o tiene otra tabla debajo con su propio encabezado, lo dice.
 
 El código de salida es 0 si todos tienen la misma forma, 1 si algo cambió y 2 si algún archivo no se pudo comparar. Con `--json`, un programa recibe el detalle de cada columna.

@@ -8,7 +8,7 @@ from typer.testing import CliRunner
 from xltidy._dates import find_latest_year_month, hide_periods
 from xltidy._units import find_unit_phrase
 from xltidy.cli import app
-from xltidy.compare import compare_files, find_files
+from xltidy.compare import Doubt, compare_files, find_files
 from xltidy.compare_view import as_data, render
 from xltidy.form import describe
 from xltidy.read import read_book
@@ -586,3 +586,191 @@ def test_json_has_every_column(tmp_path):
         "now": "D",
     }
     assert data == as_data(compare_files(find_files([tmp_path])))
+
+
+# The content of the columns
+
+PLACES = "Lima Cusco Puno Tacna Ica Piura Junin Loreto".split()
+AREAS = "Sales Legal Press Plant Risk Labs Stock Audit".split()
+
+
+def make_columns(*columns, seed=1):
+    """Return a table from the name and the texts of each column. None is figures."""
+    filled = [
+        texts or [seed * 100 + 7 * number + row for row in range(len(PLACES))]
+        for number, (_, texts) in enumerate(columns)
+    ]
+    return [[name for name, _ in columns], *map(list, zip(*filled, strict=True))]
+
+
+ORIGIN = ("Dept. of origin", PLACES[::-1])
+AMOUNT = ("Amount", None)
+COST = ("Cost", None)
+BEFORE = (("Department", PLACES), ORIGIN, AMOUNT, COST)
+
+
+def compare_columns(folder, *after, before=BEFORE):
+    tables = make_columns(*before), make_columns(*after, seed=2)
+    comparison, change = compare_tables(folder, *tables)
+    return comparison, change.sheets[0]
+
+
+def list_pairs(sheet):
+    return {pair.before.name: pair.after.name for pair in sheet.pairs}
+
+
+def test_a_shorter_name_with_the_same_texts_is_the_same_column(tmp_path):
+    comparison, sheet = compare_columns(
+        tmp_path, ("Dept.", PLACES), ORIGIN, AMOUNT, COST
+    )
+    [pair] = sheet.renamed
+    assert pair.is_sure
+    text = render(comparison)
+    assert "Other name, and the same data: 1 column" in text
+    assert '"Department" is now "Dept." (8 of 8 texts are the same)' in text
+
+
+def test_a_column_that_moved_with_a_shorter_name_is_found(tmp_path):
+    _, sheet = compare_columns(tmp_path, ORIGIN, AMOUNT, COST, ("Dept.", PLACES))
+    assert list_pairs(sheet)["Department"] == "Dept."
+    assert all(pair.is_sure for pair in sheet.pairs)
+    assert not sheet.new and not sheet.gone
+
+
+def test_another_column_in_the_same_place_is_not_the_same_one(tmp_path):
+    _, sheet = compare_columns(
+        tmp_path, ("Dept. in charge", AREAS), ORIGIN, AMOUNT, COST
+    )
+    assert [column.name for column in sheet.gone] == ["Department"]
+    assert [column.name for column in sheet.new] == ["Dept. in charge"]
+    assert not sheet.renamed and not sheet.candidates
+
+
+def test_the_same_texts_with_other_words_in_the_name_are_not_sure(tmp_path):
+    comparison, sheet = compare_columns(
+        tmp_path, ("Dept. of destination", PLACES), ORIGIN, AMOUNT, COST
+    )
+    [pair] = sheet.renamed
+    assert pair.doubt is Doubt.OTHER_WORDS
+    assert "8 of 8 texts are the same, but the name has other words" in render(
+        comparison
+    )
+
+
+def test_a_name_with_another_group_above_is_not_sure(tmp_path):
+    figures = [[place, n, n * 2] for n, place in enumerate(PLACES, start=11)]
+    before = [["Origin", "Total", None], ["Dept.", "Sales", "Cost"], *figures]
+    after = [["Destination", "Total", None], ["Dept.", "Sales", "Cost"], *figures]
+    _, change = compare_tables(tmp_path, before, after)
+    [pair] = change.sheets[0].renamed
+    assert pair.doubt is Doubt.OTHER_WORDS
+
+
+def test_with_several_candidates_none_is_chosen(tmp_path):
+    comparison, sheet = compare_columns(
+        tmp_path,
+        ORIGIN,
+        AMOUNT,
+        COST,
+        ("Dept. of destination", PLACES),
+        ("Dept.", PLACES[3:] + PLACES[:3]),
+    )
+    [(column, same)] = sheet.candidates
+    assert column.name == "Department"
+    assert [other.name for other in same] == ["Dept. of destination", "Dept."]
+    assert "Department" not in list_pairs(sheet)
+    assert '"Department" is gone, and these new columns have the same texts' in render(
+        comparison
+    )
+    [change] = as_data(comparison)["changes"]
+    [found] = change["sheets"][0]["gone_with_the_same_texts_in"]
+    assert [column["column"] for column in found["new"]] == ["D", "E"]
+
+
+def test_a_candidate_can_be_in_a_pair_that_is_not_sure(tmp_path):
+    _, sheet = compare_columns(
+        tmp_path,
+        ("Dept. of destination", PLACES),
+        ("Dept. of transit", PLACES[::-1]),
+        AMOUNT,
+        COST,
+    )
+    assert not any(p.is_sure for p in sheet.pairs if p.before.name.startswith("Dep"))
+    [(column, same)] = sheet.candidates
+    assert column.name == "Department"
+    assert [other.letter for other in same] == ["A", "B"]
+
+
+def test_a_shorter_name_is_not_sure_if_another_new_column_has_the_same_texts(tmp_path):
+    _, sheet = compare_columns(
+        tmp_path,
+        ("Dept.", PLACES),
+        ORIGIN,
+        AMOUNT,
+        COST,
+        ("Dept. of destination", PLACES[::-1]),
+    )
+    [pair] = sheet.renamed
+    assert pair.doubt is Doubt.SEVERAL
+
+
+def test_a_gone_column_is_not_one_that_was_already_there(tmp_path):
+    _, sheet = compare_columns(tmp_path, ORIGIN, AMOUNT, COST)
+    assert [column.name for column in sheet.gone] == ["Department"]
+    assert not sheet.candidates
+
+
+def test_the_same_name_with_other_texts_is_a_change_but_not_another_form(tmp_path):
+    comparison, sheet = compare_columns(
+        tmp_path, ("Department", AREAS), ORIGIN, AMOUNT, COST
+    )
+    [pair] = sheet.refilled
+    assert pair.doubt is Doubt.OTHER_TEXTS
+    assert comparison.has_changes and len(comparison.groups) == 1
+    text = render(comparison)
+    assert "Same name, and other texts: 1 column" in text
+    assert '"Department" (0 of 8 texts are the same)' in text
+
+
+def test_a_column_of_figures_with_another_name_is_never_sure(tmp_path):
+    _, sheet = compare_columns(
+        tmp_path, ("Department", PLACES), ORIGIN, ("Amt.", None), COST
+    )
+    [pair] = sheet.renamed
+    assert pair.doubt is Doubt.OTHER_NAME and pair.texts is None
+
+
+def test_a_few_texts_are_not_enough_to_know_a_column(tmp_path):
+    kinds = ["Paid", "Owed"] * 4
+    before = (("Department", PLACES), ("Status", kinds), AMOUNT)
+    after = (("Department", PLACES), ("Stat.", kinds), AMOUNT)
+    _, sheet = compare_columns(tmp_path, *after, before=before)
+    [pair] = sheet.renamed
+    assert pair.doubt is Doubt.OTHER_NAME
+
+
+def test_some_new_and_some_missing_texts_are_still_the_same_column(tmp_path):
+    _, sheet = compare_columns(
+        tmp_path, ("Dept.", [*PLACES[:7], "Ucayali"]), ORIGIN, AMOUNT, COST
+    )
+    [pair] = sheet.renamed
+    assert pair.is_sure and (pair.texts.count, pair.texts.total) == (7, 8)
+
+
+def test_a_name_with_another_year_is_said_and_is_not_a_change(tmp_path):
+    before = (("Department", PLACES), ("Sales 2022", None), ("Cost", None))
+    after = (("Department", PLACES), ("Sales 2023", None), ("Cost", None))
+    comparison, sheet = compare_columns(tmp_path, *after, before=before)
+    assert [p.doubt for p in sheet.pairs] == [None, Doubt.OTHER_PERIOD, None]
+    assert not comparison.has_changes
+    assert "Only the period changes in some names" in render(comparison)
+    [found] = as_data(comparison)["names_with_another_period"]
+    assert found["columns"][0]["now"] == ["Sales 2023"]
+
+
+def test_a_repeated_name_is_not_sure_if_there_are_more_or_fewer(tmp_path):
+    before = (("Department", PLACES), ("Amount", None), ("Amount", None), COST)
+    after = (*before[:3], ("Amount", None), COST)
+    comparison, sheet = compare_columns(tmp_path, *after, before=before)
+    assert len(sheet.find_doubtful(Doubt.REPEATED)) == 2
+    assert "Same name as others: 2 columns" in render(comparison)

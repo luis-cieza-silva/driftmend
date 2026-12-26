@@ -8,7 +8,15 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 
-from xltidy.compare import Comparison, File, FileChange, Pair, SheetChange
+from xltidy.compare import (
+    Comparison,
+    Doubt,
+    File,
+    FileChange,
+    Pair,
+    Shared,
+    SheetChange,
+)
 from xltidy.form import Column, Form
 
 
@@ -46,10 +54,35 @@ def tell(comparison: Comparison) -> list[Line]:
         ]
     if len(comparison.groups) > 1:
         lines += [*_tell_how_to_join(comparison), Line("")]
+    if names := [change.after.name for change, _, _ in _find_periods(comparison)]:
+        lines += [
+            Line(
+                "Only the period changes in some names, which is not a change",
+                style="dim",
+            ),
+            Line(
+                f"{', '.join(dict.fromkeys(names))}. A script that looks for the exact "
+                "name does not find it.",
+                1,
+            ),
+            Line(""),
+        ]
     lines += _tell_limits(comparison)
     while lines and not lines[-1].text:
         lines.pop()
     return lines
+
+
+def _find_periods(
+    comparison: Comparison,
+) -> list[tuple[FileChange, SheetChange, list[Pair]]]:
+    """Return the names that are the same one, of another year or month."""
+    return [
+        (change, sheet, pairs)
+        for change in comparison.changes
+        for sheet in change.sheets
+        if (pairs := sheet.find_doubtful(Doubt.OTHER_PERIOD))
+    ]
 
 
 def _tell_summary(comparison: Comparison) -> list[Line]:
@@ -127,6 +160,10 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
         text = f"Gone: {_count(len(sheet.gone), 'column')}, in the letters of before"
         lines.append(Line(text, 2, "red"))
         lines += [Line(text, 3) for text in _list_columns(sheet.gone)]
+    for column, same in sheet.candidates:
+        text = f'{column.letter} "{column.name}" is gone, and these new columns have'
+        lines.append(Line(f"{text} the same texts. Check if one is it", 2, "yellow"))
+        lines += [Line(text, 3) for text in _list_columns(same)]
     if sheet.whole_move:
         lines.append(
             Line(f"The whole table moved {_tell_move(sheet.whole_move)}", 2, "yellow")
@@ -137,10 +174,29 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
     lines += [Line(text, 3) for text in _list_moves(sheet.pairs)]
     if misread := sheet.find_misread():
         lines += _tell_misread(misread)
-    if sheet.renamed:
-        text = f"Other name: {_count(len(sheet.renamed), 'column')}"
+    if sure := [pair for pair in sheet.renamed if pair.is_sure]:
+        text = f"Other name, and the same data: {_count(len(sure), 'column')}"
+        lines.append(Line(text, 2, "yellow"))
+        lines += [Line(text, 3) for text in _list_names(sure)]
+    if unsure := [pair for pair in sheet.renamed if not pair.is_sure]:
+        text = f"Other name: {_count(len(unsure), 'column')}"
         lines.append(Line(f"{text}. Check that the data is the same", 2, "yellow"))
-        lines += [Line(text, 3) for text in _list_names(sheet.renamed)]
+        lines += [Line(text, 3) for text in _list_names(unsure)]
+    if sheet.refilled:
+        text = f"Same name, and other texts: {_count(len(sheet.refilled), 'column')}"
+        lines.append(Line(f"{text}. Check that it is the same data", 2, "yellow"))
+        lines += [
+            Line(f'{pair.after.letter}  "{pair.after.name}"{_tell_texts(pair)}', 3)
+            for pair in sheet.refilled
+        ]
+    if repeated := sheet.find_doubtful(Doubt.REPEATED):
+        text = f"Same name as others: {_count(len(repeated), 'column')}"
+        lines.append(
+            Line(f"{text}, and not as many as before. Check which is which", 2)
+        )
+        lines += [
+            Line(text, 3) for text in _list_columns([pair.after for pair in repeated])
+        ]
     if sheet.restyled:
         count = _count(len(sheet.restyled), "column")
         text = f"Same name, written in another way: {count}"
@@ -258,16 +314,30 @@ def _list_moves(pairs: Sequence[Pair]) -> list[str]:
 
 def _list_names(pairs: Sequence[Pair]) -> list[str]:
     lines = []
-    for run in _split(pairs, lambda p: p.after.index, _find_new_group):
+    for run in _split(
+        pairs, lambda p: p.after.index, lambda p: (_find_new_group(p), _tell_texts(p))
+    ):
         letters = _join_letters(run[0].after, run[-1].after)
         if groups := _find_new_group(run[0]):
             was, now = (" › ".join(group) for group in groups)
-            lines.append(f'{letters}  "{was}" is now "{now}"')
+            lines.append(f'{letters}  "{was}" is now "{now}"{_tell_texts(run[0])}')
             continue
         for pair in run:
             text = f'"{pair.before.name}" is now "{pair.after.name}"'
-            lines.append(f"{pair.after.letter}  {text}")
+            lines.append(f"{pair.after.letter}  {text}{_tell_texts(pair)}")
     return lines
+
+
+def _tell_texts(pair: Pair) -> str:
+    """Say how many texts are the same, and what else makes it not sure."""
+    if not pair.texts or pair.before.key == pair.after.key and pair.is_sure:
+        return ""
+    text = f"{pair.texts.count:,} of {pair.texts.total:,} texts are the same"
+    if pair.doubt is Doubt.OTHER_WORDS:
+        text += ", but the name has other words"
+    elif pair.doubt is Doubt.SEVERAL:
+        text += ", but other new columns have them too"
+    return f" ({text})"
 
 
 def _find_new_group(pair: Pair) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
@@ -354,6 +424,15 @@ def as_data(comparison: Comparison) -> dict:
             for change in comparison.changes
             if change.is_change
         ],
+        "names_with_another_period": [
+            {
+                "file": change.after.name,
+                "before": change.before.name,
+                "sheet": sheet.after.sheet,
+                "columns": [_describe_names(pair) for pair in pairs],
+            }
+            for change, sheet, pairs in _find_periods(comparison)
+        ],
     }
 
 
@@ -406,6 +485,19 @@ def _describe_sheet(sheet: SheetChange) -> dict:
             for pair in sheet.moved
         ],
         "renamed": [_describe_names(pair) for pair in sheet.renamed],
+        "same_name_and_other_texts": [_describe_names(p) for p in sheet.refilled],
+        "not_sure": [
+            {**_describe_names(pair), "reason": str(pair.doubt)}
+            for pair in sheet.pairs
+            if not pair.is_sure
+        ],
+        "gone_with_the_same_texts_in": [
+            {
+                "gone": _describe_column(column),
+                "new": [_describe_column(c) for c in same],
+            }
+            for column, same in sheet.candidates
+        ],
         "written_in_another_way": [_describe_names(pair) for pair in sheet.restyled],
         "other_data_in_the_same_letter": [
             {"column": was.letter, "before": list(was.names), "now": list(now.names)}
@@ -421,7 +513,12 @@ def _describe_names(pair: Pair) -> dict:
         "column": pair.after.letter,
         "before": list(pair.before.names),
         "now": list(pair.after.names),
+        "same_texts": _describe_texts(pair.texts),
     }
+
+
+def _describe_texts(texts: Shared | None) -> dict | None:
+    return {"count": texts.count, "of": texts.total} if texts else None
 
 
 def _describe_pair[T: (File, Form)](
