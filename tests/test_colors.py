@@ -1,16 +1,14 @@
 """Text that nobody can see, because it has the color of its background."""
 
 import openpyxl
-import pytest
 import xlsxwriter
 import xlwt
 from openpyxl.styles import Color, Font, PatternFill
 
+from xltidy._shared import is_invisible
 from xltidy.book import Book
-from xltidy.checks import run_checks
 from xltidy.colors import is_same_color, read_theme
 from xltidy.inspection import render, show_cells
-from xltidy.recipe import Discard, RecipeBook, Result, Table, Value
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
@@ -123,28 +121,15 @@ def test_the_theme_can_have_its_own_colors():
     assert read_theme(None)[:2] == [(255, 255, 255), (0, 0, 0)]
 
 
-def test_it_is_marked_for_agents_people_and_recipes(tmp_path):
+def test_it_is_marked_for_agents_and_people(tmp_path):
     book = write(tmp_path, [("white", None, True), (None, None, False)])[0]
     data = show_cells(book, None, None)
 
     assert "A1 0 [invisible" in render(data)
     text = draw(lambda screen: screen.show_sheet(data))
     assert "look empty in Excel, shown in gray: 1." in text
-    cells = RecipeBook(book).sheets[0].cells
-    assert [cell.is_invisible for cell in cells] == [True, False]
-
-
-@pytest.mark.parametrize("is_used", [True, False])
-def test_check_warns_only_if_it_is_in_a_table(tmp_path, is_used):
-    book = write(tmp_path, [("white", None, True), (None, None, False)])[0]
-    used, other = ("A1", "A2") if is_used else ("A2", "A1")
-    value = Value(0 if is_used else 1, f"Data!{used}")
-    result = Result([Table("t", [{"n": value}])], [Discard("Data", other, "leftover")])
-
-    report = run_checks(book, result).report
-
-    assert report.passed
-    assert any("Excel may not show, because" in m for m in report.warnings) is is_used
+    cells = book.sheets[0].cells.values()
+    assert [is_invisible(cell) for cell in cells] == [True, False]
 
 
 def test_only_spaces_are_not_marked(tmp_path):

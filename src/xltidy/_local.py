@@ -1,6 +1,6 @@
-"""Run a recipe in a separate process on this computer.
+"""Run a program in a separate process on this computer.
 
-This is not isolation: the recipe can do anything the user can. The process only keeps
+This is not isolation: the program can do anything the user can. The process only keeps
 the environment variables away from it, where keys usually are, and can be stopped.
 """
 
@@ -16,10 +16,11 @@ from xltidy._process import exchange
 _ENVIRONMENT = ("SYSTEMROOT", "TMPDIR", "TEMP", "TMP")
 
 
-def run_locally(request: bytes, timeout: float) -> tuple[bytes, str]:
+def run_locally(program: str, request: bytes, timeout: float) -> tuple[bytes, str]:
+    """Run Python code that reads the request from its input, and return its output."""
     # The same places to import from, but never the current folder.
     path = [entry for entry in sys.path if os.path.isabs(entry)]
-    code = f"import sys; sys.path[:] = {path!r}; import xltidy._program as p; p.main()"
+    code = f"import sys\nsys.path[:] = {path!r}\n{program}"
     environment = {key: os.environ[key] for key in _ENVIRONMENT if key in os.environ}
     with tempfile.TemporaryDirectory() as folder:
         process = subprocess.Popen(
@@ -29,7 +30,7 @@ def run_locally(request: bytes, timeout: float) -> tuple[bytes, str]:
             stderr=subprocess.PIPE,
             env=environment,
             cwd=folder,
-            # Its own group, to stop also what the recipe starts.
+            # Its own group, to stop also what the program starts.
             start_new_session=True,
         )
 

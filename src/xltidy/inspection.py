@@ -319,8 +319,8 @@ def render(data: dict) -> str:
             # Agents say that they need the figures, and then read every one.
             lines.append(
                 "  (Long runs of numbers show only the first and the last one. A "
-                "recipe copies them and check compares each one, so you do not need to "
-                "read them. To see them, add --all-numbers.)"
+                "script copies them, so you do not need to read them. To see them, add "
+                "--all-numbers.)"
             )
         lines += _render_rows(data["cells"], formats)
     if "omitted" in data:
@@ -722,7 +722,7 @@ def _render_sheet(sheet: dict, formats: dict[str, str]) -> list[str]:
         others = "1 more sheet has" if count == 1 else f"{count} more sheets have"
         # Agents say that they need the figures too, and then read every sheet.
         lines.append(
-            f"  {others} this layout. Read whole only this one: a recipe copies the "
+            f"  {others} this layout. Read whole only this one: a script copies the "
             "figures of the others, so you do not need to read them."
         )
     if sample := sheet.get("sample"):

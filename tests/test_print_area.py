@@ -9,11 +9,10 @@ import xlwt
 
 from xltidy.book import Range
 from xltidy.inspection import render, summarize
-from xltidy.recipe import RecipeBook
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
-from .test_coverage_check import make_sheet
+from .sheets import make_sheet
 from .test_human import draw, make_book
 
 
@@ -193,12 +192,3 @@ def test_hidden_cells_outside_are_not_counted_twice():
 
     area = summarize(make_book(sheet))["sheets"][0]["print_area"]
     assert area["cells_outside"] == 0
-
-
-def test_recipes_can_read_it():
-    area = Range.parse("A1:B3")
-    sheet = RecipeBook(make_book(make_sheet(ROWS, print_areas=[area]))).sheets[0]
-
-    assert sheet.print_areas == [area]
-    outside = [c for c in sheet.cells if (c.row, c.column) not in area]
-    assert len(outside) == 23

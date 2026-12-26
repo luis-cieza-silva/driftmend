@@ -1,4 +1,4 @@
-"""Talk to the process that runs a recipe, without trusting it."""
+"""Talk to a process that runs other code, without trusting it."""
 
 import subprocess
 import threading
@@ -11,7 +11,7 @@ _CHUNK = 65_536
 
 
 class RunError(Exception):
-    """The recipe did not give a result. The message is meant for the user."""
+    """The program did not give a result. The message is meant for the user."""
 
 
 def exchange(
@@ -49,7 +49,7 @@ def exchange(
             output += chunk
             if len(output) > _MAX_OUTPUT:
                 raise RunError(
-                    f"The recipe returned more than the {_MAX_OUTPUT // 10**6} MB "
+                    f"The program returned more than the {_MAX_OUTPUT // 10**6} MB "
                     "allowed."
                 )
         process.wait()
@@ -59,7 +59,7 @@ def exchange(
         timer.cancel()
     if timed_out.is_set():
         raise RunError(
-            f"The recipe was stopped after {timeout:g} seconds without finishing."
+            f"The program was stopped after {timeout:g} seconds without finishing."
         )
     return bytes(output), clean(errors.decode(errors="replace")).strip()[-2_000:]
 

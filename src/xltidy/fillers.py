@@ -1,7 +1,7 @@
 """Find numbers that stand in for missing data, such as -999999.999.
 
 They look like data, so they can end up in a table, in a sum or in an average. Nothing
-here changes them: a person or a recipe has to decide.
+here changes them: a person has to decide.
 """
 
 from collections import Counter
@@ -9,13 +9,6 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from xltidy.book import Book, BookWarning, Cell, CellType, CellValue
-from xltidy.report import Report, quote
-from xltidy.result import Result
-
-_IN_TABLE = (
-    "This number may stand for missing data, and it is in a table as a figure. "
-    "The recipe can leave it empty with Value(None, cell)."
-)
 
 # With more digits, it is a -100 that a calculation left as -99.99999999999999.
 _MAX_DIGITS = 14
@@ -67,27 +60,6 @@ def find_fillers(book: Book) -> Fillers:
     return fillers
 
 
-class FillerNumbers:
-    """The numbers that stand for missing data in a file, and the sums of them.
-
-    A sum can lose its sign: a margin of two missing figures can be 999999.999.
-    """
-
-    def __init__(self, book: Book):
-        self._repeated = set(find_fillers(book).repeated)
-        self._long = [
-            v for v in self._repeated if len(_digits(v)) >= _MIN_DIGITS_FOR_SUMS
-        ]
-
-    def __contains__(self, value: CellValue) -> bool:
-        if isinstance(value, bool) or not isinstance(value, int | float):
-            return False
-        if value in self._repeated:
-            return True
-        size = -abs(value)
-        return any(size == v or _is_sum(size, v) for v in self._long)
-
-
 def filler_warnings(book: Book) -> list[BookWarning]:
     fillers = find_fillers(book)
     return [
@@ -102,34 +74,6 @@ def filler_warnings(book: Book) -> list[BookWarning]:
         for value, sheets in group.items()
         for sheet, cells in sheets.items()
     ]
-
-
-def filler_origins(book: Book) -> set[str]:
-    """Return the cells with one of these numbers, such as "Table 1!C7"."""
-    return {
-        f"{warning.sheet}!{coordinate}"
-        for warning in filler_warnings(book)
-        for coordinate in warning.cells
-    }
-
-
-def check_fillers(book: Book, result: Result) -> Report:
-    """Warn about the values of the tables that come from one of these cells."""
-    report = Report()
-    found = filler_origins(book)
-    if not found:
-        return report
-    for table in result.tables:
-        for number, row in enumerate(table.rows, start=1):
-            for column, value in row.items():
-                if value.value is not None and not found.isdisjoint(value.origins):
-                    report.warn(
-                        _IN_TABLE,
-                        f"Table {quote(table.name)}, row {number:,}, column "
-                        f"{quote(column)}: {quote(value.value)}",
-                        is_doubtful=True,
-                    )
-    return report
 
 
 def _is_sum(number: float, filler: float) -> bool:

@@ -7,7 +7,6 @@ from typing import Annotated
 import typer
 
 from xltidy.book import ReadError
-from xltidy.checks import DOUBTS, Checked, run_checks
 from xltidy.compare import EXTENSIONS, compare_files, find_files
 from xltidy.compare_view import as_data, tell
 from xltidy.compare_view import render as render_comparison
@@ -22,9 +21,6 @@ from xltidy.inspection import (
     summarize,
 )
 from xltidy.read import read_book
-from xltidy.result import InvalidResultError
-from xltidy.runner import RunError, run_recipe
-from xltidy.save import Format, SaveError, find_targets, refuse_existing, save
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -48,16 +44,13 @@ _ForAI = Annotated[
 @app.callback(
     epilog="""How to use it:
 
-  1. See what the file has:   xltidy inspect report.xlsx
-  2. Write a recipe, or ask an AI agent for it.
-  3. Test the recipe:         xltidy check report.xlsx --recipe recipe.py
-  4. Save the tables:         xltidy convert report.xlsx --recipe recipe.py
+  1. See what a file has:              xltidy inspect report.xlsx
+  2. See what changed between files:   xltidy compare 2023.xlsx 2024.xlsx
 
-To know which files of a folder changed their form, use the command compare.
-To see the options of a command: xltidy check --help"""
+To see the options of a command: xltidy compare --help"""
 )
 def main() -> None:
-    """Turn hard-to-read Excel files into tidy tables."""
+    """Find what changed in the Excel files that your scripts read."""
 
 
 @app.command(
@@ -220,157 +213,3 @@ def compare(
         raise typer.Exit(code=2)
     if comparison.has_changes:
         raise typer.Exit(code=1)
-
-
-_Recipe = Annotated[
-    Path,
-    typer.Option(
-        exists=True,
-        dir_okay=False,
-        metavar="<recipe.py>",
-        help="The Python file that says how to turn the Excel file into tables.",
-    ),
-]
-_Docker = Annotated[
-    bool,
-    typer.Option(
-        "--docker",
-        metavar=_FLAG,
-        help="Run the recipe isolated from your computer. Use it if you do not trust "
-        "the recipe or the Excel file. It needs Docker running; without this option, "
-        "Docker is not needed.",
-    ),
-]
-_USAGE = "--recipe <recipe.py> [OPTIONS]"
-
-
-@app.command(
-    options_metavar=_USAGE,
-    epilog="""Examples:
-
-  xltidy check report.xlsx --recipe recipe.py
-  xltidy check report.xlsx --recipe recipe.py --docker""",
-)
-def check(
-    file: _File, recipe: _Recipe, docker: _Docker = False, for_ai: _ForAI = False
-) -> None:
-    """Test a recipe on an Excel file, without saving anything.
-
-    A recipe is a Python file that says how to turn an Excel file into tables.
-    You can write it or ask an AI agent for it. The README has an example.
-
-    This command runs the recipe and checks three things: that every value of
-    the tables is in the cell it came from, that no content of the file was
-    left out, and that the totals add up. At the end it says what failed.
-
-    To save the tables, use xltidy convert.
-    """
-    checked = _run(file, recipe, docker)
-    _show(checked, for_ai)
-    if not checked.report.passed:
-        _end(False, "Failed. Do not use these tables.", for_ai)
-        raise typer.Exit(code=1)
-    message = f"{checked.summary} Nothing was saved: use xltidy convert to save it."
-    _end(True, message, for_ai, has_doubts=checked.report.has_doubts)
-
-
-@app.command(
-    options_metavar=_USAGE,
-    epilog="""Examples:
-
-  xltidy convert report.xlsx --recipe recipe.py
-  xltidy convert report.xlsx --recipe recipe.py --format csv
-  xltidy convert report.xlsx --recipe recipe.py --overwrite --no-summary""",
-)
-def convert(
-    file: _File,
-    recipe: _Recipe,
-    docker: _Docker = False,
-    output_format: Annotated[
-        Format,
-        typer.Option(
-            "--format",
-            help="Type of file to save. With csv, there is one file per table.",
-        ),
-    ] = Format.XLSX,
-    no_summary: Annotated[
-        bool,
-        typer.Option(
-            "--no-summary",
-            metavar=_FLAG,
-            help="Leave out the last sheet, which says where the tables come from.",
-        ),
-    ] = False,
-    overwrite: Annotated[
-        bool,
-        typer.Option(
-            "--overwrite",
-            metavar=_FLAG,
-            help="Replace the saved file if it exists. Without it, xltidy stops.",
-        ),
-    ] = False,
-    for_ai: _ForAI = False,
-) -> None:
-    """Turn an Excel file into tables with a recipe, and save them.
-
-    A recipe is a Python file that says how to turn an Excel file into tables.
-    You can write it or ask an AI agent for it. The README has an example.
-
-    This command does the same as xltidy check and, if nothing fails,
-    saves report_tidy.xlsx next to report.xlsx. The original does not change.
-    """
-    try:
-        if output_format is Format.XLSX and not overwrite:
-            # The names of the other files depend on the result.
-            refuse_existing(find_targets(file, output_format, []))
-        for_excel = output_format is Format.XLSX
-        checked = _run(file, recipe, docker, for_excel=for_excel)
-        _show(checked, for_ai)
-        if not checked.report.passed:
-            _end(False, "Failed. Nothing was saved.", for_ai)
-            raise typer.Exit(code=1)
-        saved = save(
-            file,
-            checked.result,
-            checked.report,
-            format=output_format,
-            with_summary=not no_summary,
-            overwrite=overwrite,
-        )
-    except SaveError as error:
-        typer.echo(f"Error: {error}\nNothing was saved.", err=True)
-        raise typer.Exit(code=1) from error
-    if checked.report.has_doubts:
-        _end(True, DOUBTS, for_ai, has_doubts=True)
-    for path in saved:
-        _end(True, f"Saved: {path}", for_ai)
-
-
-def _run(file: Path, recipe: Path, docker: bool, *, for_excel: bool = True) -> Checked:
-    """Run the recipe and check its result."""
-    try:
-        result = run_recipe(
-            file,
-            recipe,
-            use_docker=docker,
-            notify=lambda message: typer.echo(message, err=True),
-        )
-        return run_checks(read_book(file), result, for_excel=for_excel)
-    except (ReadError, RunError, InvalidResultError) as error:
-        typer.echo(f"Error: {error}", err=True)
-        raise typer.Exit(code=1) from error
-
-
-def _show(checked: Checked, for_ai: bool) -> None:
-    if for_ai:
-        typer.echo(checked.render())
-    else:
-        typer.echo()
-        Screen().show_checked(checked)
-
-
-def _end(passed: bool, message: str, for_ai: bool, *, has_doubts: bool = False) -> None:
-    if for_ai:
-        typer.echo(message)
-    else:
-        Screen().show_end(passed, message, has_doubts=has_doubts)

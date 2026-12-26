@@ -1,7 +1,7 @@
 """What people see in the terminal.
 
 It leaves out details to be easy to read. AI agents get everything, in plain text or
-JSON, from `Checked.render` and `inspection`.
+JSON, from `inspection` and `compare_view`.
 """
 
 import shlex
@@ -16,34 +16,18 @@ from rich.table import Table as Grid
 from rich.text import Text
 
 from xltidy._shared import HIDDEN_WARNING
-from xltidy.accounting import Accounting
 from xltidy.book import CellType, CellValue
-from xltidy.checks import Checked
 from xltidy.compare_view import Line
-from xltidy.coverage_check import NUMBERS_WARNING
 from xltidy.fillers import is_all_nines
 from xltidy.hidden import HiddenBlock
-from xltidy.report import Finding
-from xltidy.result import Table
 
-_PREVIEW_ROWS = 5
-_PREVIEW_COLUMNS = 8
-_PREVIEW_WIDTH = 30
-_MIN_PREVIEW_WIDTH = 10
-_MAX_TABLES = 5
 _MAX_SHEETS = 40
-_MAX_REASONS = 8
 _MAX_HIDDEN = 8
 _MAX_OUTSIDE = 3
-_MAX_TEXT_REASONS = 4
-_MAX_RANGES = 3
-_MAX_REASON = 60
-_NOTE_EXAMPLES = 1
-_DOUBTFUL_EXAMPLES = 3
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
 # Not every terminal can show these.
-_SYMBOLS = {"✓": "OK", "✗": "X", "…": "...", "·": "-"}
+_SYMBOLS = {"…": "..."}
 
 
 class Screen:
@@ -60,194 +44,6 @@ class Screen:
         for line in lines:
             text = self._text(line.text, line.style)
             self._console.print(Padding(text, (0, 0, 0, 2 * line.level)))
-        self._print()
-
-    # check and convert
-
-    def show_checked(self, checked: Checked) -> None:
-        """Show the result first, then what to review, and the details at the end."""
-        report = checked.report
-        doubts = {m: f for m, f in report.warnings.items() if f.is_doubtful}
-        # The section of the numbers says more about the discarded ones.
-        notes = {
-            message: finding
-            for message, finding in report.warnings.items()
-            if not finding.is_doubtful and message != NUMBERS_WARNING
-        }
-        self._print()
-        if report.failures:
-            count = _count(len(report.failures), "problem")
-            self.show_end(False, f"Do not use these tables: {count} to correct.")
-        elif doubts:
-            count = _count(len(doubts), "warning")
-            text = "Some figures or labels may be wrong: "
-            text += f"review {count} before using them."
-            self.show_end(True, text, has_doubts=True)
-        else:
-            self.show_end(True, checked.summary)
-        self._print()
-        if report.failures:
-            self._title("What is wrong", style="bold red")
-            self._show_findings(report.failures, "✗", "red", None)
-        if doubts:
-            self._title("Please review", style="bold yellow")
-            self._show_findings(doubts, "!", "yellow", _DOUBTFUL_EXAMPLES)
-
-        self._show_numbers(checked.accounting)
-        self._title("Tables")
-        for table in checked.result.tables[:_MAX_TABLES]:
-            self._show_table(table)
-        if len(checked.result.tables) > _MAX_TABLES:
-            more = _count(len(checked.result.tables) - _MAX_TABLES, "more table")
-            self._print(f"  … {more}\n", style="dim")
-
-        if notes:
-            self._title("Good to know")
-            self._show_findings(notes, "·", "dim", _NOTE_EXAMPLES)
-
-        self._title("Checks")
-        grid = Grid.grid(padding=(0, 2))
-        for name, outcome in report.checks.items():
-            status, _, detail = outcome.partition(": ")
-            mark, style = {
-                "Passed": ("✓", "green"),
-                "Failed": ("✗", "red"),
-            }.get(status, ("!", "yellow"))
-            text = detail if status == "Passed" else outcome
-            grid.add_row(self._text(f"  {mark}", style), name, self._text(text, "dim"))
-        self._console.print(grid)
-        self._print()
-        self._note_numbers()
-
-    def show_end(self, passed: bool, message: str, *, has_doubts: bool = False) -> None:
-        mark, style = ("✓", "bold green") if passed else ("✗", "bold red")
-        if passed and has_doubts:
-            mark, style = "!", "bold yellow"
-        self._print_whole(f"{mark} {message}", style=style)
-
-    def _show_table(self, table: Table) -> None:
-        columns = table.columns[:_PREVIEW_COLUMNS]
-        rows = [[row[name].value for name in columns] for row in table.rows]
-        rows = rows[:_PREVIEW_ROWS]
-        widths = self._fit_columns(columns, rows)
-        columns = columns[: len(widths)]
-
-        grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
-        for index, (name, width) in enumerate(zip(columns, widths, strict=True)):
-            is_number = any(_is_number(row[index]) for row in rows)
-            grid.add_column(
-                self._text(_one_line(name)),
-                justify="right" if is_number else "left",
-                no_wrap=True,
-                overflow="ellipsis",
-                width=width,
-            )
-        for row in rows:
-            cells = (self._text(self._format(value)) for value in row[: len(widths)])
-            grid.add_row(*cells)
-
-        name = Text.assemble("  ", (_one_line(table.name), "bold"))
-        name.append(f"  {_count(len(table.rows), 'row')}", style="dim")
-        self._console.print(name)
-        self._console.print(Padding(grid, (0, 0, 0, 4)))
-        more = []
-        if len(table.rows) > len(rows):
-            more.append(_count(len(table.rows) - len(rows), "more row"))
-        if len(table.columns) > len(columns):
-            more.append(_count(len(table.columns) - len(columns), "more column"))
-        if more:
-            self._print(f"    … {' and '.join(more)}", style="dim")
-        self._print()
-
-    def _fit_columns(self, columns: list[str], rows: list[list]) -> list[int]:
-        """Return the width of the columns that fit in the terminal.
-
-        Only texts get shorter: a part of a number would look like another number.
-        """
-        widths, can_shrink = [], []
-        for index, name in enumerate(columns):
-            values = [row[index] for row in rows]
-            sizes = [cell_len(self._format(value)) for value in values]
-            is_text = any(isinstance(value, str) for value in values)
-            widest = max(cell_len(_one_line(name)), *sizes)
-            widths.append(min(widest, _PREVIEW_WIDTH) if is_text else widest)
-            can_shrink.append(is_text)
-
-        while widths:
-            # Each column has two spaces after it, and the table starts at the fourth.
-            excess = sum(widths) + 2 * len(widths) + 4 - self._console.width
-            if excess <= 0:
-                break
-            longest = max(
-                (index for index, is_text in enumerate(can_shrink) if is_text),
-                key=lambda index: widths[index],
-                default=None,
-            )
-            if longest is not None and widths[longest] > _MIN_PREVIEW_WIDTH:
-                widths[longest] -= 1
-            elif len(widths) == 1:
-                break
-            else:
-                widths.pop()
-                can_shrink.pop()
-        return widths
-
-    def _show_numbers(self, accounting: Accounting) -> None:
-        """Say where the numbers of the file are, so that the counts add up."""
-        self._title("Numbers of the file")
-        grid = Grid.grid(padding=(0, 2))
-        grid.add_column(justify="right")
-        grid.add_row(f"  {accounting.numbers:,}", "in total")
-        grid.add_row(f"  {accounting.in_tables:,}", "in the tables")
-        if accounting.totals:
-            text = "totals: they add up other numbers, so they are not in the tables"
-            grid.add_row(f"  {accounting.totals:,}", text)
-        if accounting.left_out.numbers:
-            text = self._text(
-                "not in the tables, and the recipe does not say why", "red"
-            )
-            text.append(f"  {_join_ranges(accounting.left_out.ranges)}", style="dim")
-            grid.add_row(f"  {accounting.left_out.numbers:,}", text)
-        # The ones that may be data go first.
-        groups = sorted(
-            accounting.discarded.items(),
-            key=lambda item: (not item[1].is_suspicious, -item[1].numbers),
-        )
-        for reason, group in groups[:_MAX_REASONS]:
-            text = self._text(f"discarded as {_quote(reason)}")
-            if group.is_suspicious:
-                text = self._text(f"! discarded as {_quote(reason)}", "yellow")
-            text.append(f"  {_join_ranges(group.ranges)}", style="dim")
-            grid.add_row(f"  {group.numbers:,}", text)
-        self._console.print(grid)
-        if len(groups) > _MAX_REASONS:
-            more = _count(len(groups) - _MAX_REASONS, "more reason")
-            self._print(f"  … {more}", style="dim")
-        if groups or accounting.texts:
-            self._print()
-        if groups:
-            text = "The recipe wrote the reasons in quotes. Check that they are right."
-            self._print_detail(text, indent=2)
-        if accounting.texts:
-            count = _count(sum(accounting.texts.values()), "cell")
-            reasons = sorted(accounting.texts, key=accounting.texts.get, reverse=True)
-            shown = ", ".join(_quote(reason) for reason in reasons[:_MAX_TEXT_REASONS])
-            more = ", …" if len(reasons) > _MAX_TEXT_REASONS else "."
-            self._print_detail(f"Discarded texts: {count}, as {shown}{more}", indent=2)
-        self._print()
-
-    def _show_findings(
-        self, findings: dict[str, Finding], mark: str, style: str, limit: int | None
-    ) -> None:
-        for message, finding in findings.items():
-            self._print_item(mark, style, self._text(message))
-            examples = finding.examples[:limit]
-            for example in examples:
-                # It is already in one line and without control characters.
-                self._print_detail(example, indent=6)
-            if examples and finding.count > len(examples):
-                more = f"… {finding.count - len(examples):,} more"
-                self._print(f"      {more}", style="dim")
         self._print()
 
     # inspect
@@ -516,10 +312,12 @@ class Screen:
             return "(not calculated)"
         text = self._format(cell["value"])
         if cell["type"] == CellType.DATE:
-            # It comes as "2026-08-31T00:00:00". Write it as in the view of check.
+            # It comes as "2026-08-31T00:00:00". Write it as Excel does.
             text = text.removesuffix("T00:00:00").replace("T", " ")
         indent = "  " * cell.get("indent", 0)
-        return indent + text + ("…" if "characters_left_out" in cell else "")
+        end = "…" if "characters_left_out" in cell else ""
+        # The width of the columns depends on what the terminal can show.
+        return self._symbols(indent + text + end)
 
     # Common
 
@@ -571,10 +369,6 @@ class Screen:
         grid.add_row(self._text(f"  {mark}", style), line)
         self._console.print(grid)
 
-    def _print_detail(self, text: str, indent: int) -> None:
-        """Print a paragraph where every line has the same indentation."""
-        self._console.print(Padding(self._text(text, "dim"), (0, 0, 0, indent)))
-
     def _print_line(self, line: Text) -> None:
         self._console.print(line, no_wrap=True, overflow="ellipsis", crop=True)
 
@@ -599,24 +393,6 @@ def _one_line(text: str) -> str:
 
 def _make_printable(text: str) -> str:
     return "".join(c if c.isprintable() else ascii(c)[1:-1] for c in text)
-
-
-def _quote(reason: str) -> str:
-    """Return a reason that the recipe wrote, without letting it look like ours."""
-    reason = _one_line(reason).replace('"', "'")
-    if len(reason) > _MAX_REASON:
-        reason = reason[:_MAX_REASON] + "…"
-    return f'"{reason}"'
-
-
-def _join_ranges(ranges: list[str]) -> str:
-    text = ", ".join(_one_line(place) for place in ranges[:_MAX_RANGES])
-    more = len(ranges) - _MAX_RANGES
-    return f"{text} and {more:,} more" if more > 0 else text
-
-
-def _is_number(value: CellValue) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)
 
 
 def _count(count: int, name: str) -> str:
