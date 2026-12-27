@@ -25,10 +25,8 @@ from xltidy._shared import find_covered
 from xltidy._units import find_unit_phrase, find_unit_scale
 from xltidy.book import CellType, Range, Sheet
 
-# Marks of a footnote at the end of a name: "[1]", "(2)", "1/", "\\1\\" and "*".
-_FOOTNOTE = re.compile(
-    r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\\\d{1,2}\\|\*+)\s*$"
-)
+# Marks of a footnote at the end of a name: "[1]", "(2)", "1/" and "*".
+_FOOTNOTE = re.compile(r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\*+)\s*$")
 _NOT_A_WORD = re.compile(r"[^\w#%$€£+<>=]+")
 # A row with this part of the usual figures of a row already has data.
 _ENOUGH_FIGURES = 0.5

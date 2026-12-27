@@ -46,12 +46,12 @@ _MONTH_FIRST = re.compile(r"(?<!\d)(0[1-9]|1[0-2])[-/. ]((?:19|20)[0-9]{2})(?!\d
 _PERIOD = (
     rf"(?:[0-9]{{1,2}}(?:\s+de\s+|[\s./-]*))?{_MONTH}(?:[\s.'’/-]*[0-9]{{1,2}}(?!\d))?"
     r"|(?<!\d)[0-9]{1,4}[-/.][0-9]{1,2}[-/.](?:[0-9]{4}|[0-9]{1,2})(?!\d)"
-    # A school year is one period: "2012-13".
-    r"|(?<!\d)(?:19|20)[0-9]{2}(?:[-–/][0-9]{2})?(?!\d)"
+    r"|(?<!\d)(?:19|20)[0-9]{2}(?!\d)"
 )
 _PERIODS = re.compile(
     rf"(?:{_PERIOD})(?:(?:[\s.,'’/–-]|del?\b|a\b|to\b)*(?:{_PERIOD}))*"
 )
+_SCHOOL_YEAR = re.compile(r"(?<!\d)((?:19|20)[0-9]{2})[-–/][0-9]{2}(?!\d)")
 _COMPACT = re.compile(r"([12][0-9]{3})(0[1-9]|1[0-2])([0-3][0-9])?")
 _YEAR_MONTH = re.compile(r"([12][0-9]{3})[-/.]([0-9]{1,2})")
 _MONTH_YEAR = re.compile(r"([0-9]{1,2})[-/.]([12][0-9]{3})")
@@ -127,6 +127,11 @@ def find_latest_year_month(text: str) -> tuple[int, int] | None:
 def hide_periods(text: str) -> str:
     """Return the text without accents or capital letters, and "#" for each period."""
     return _PERIODS.sub("#", simplify_letters(text))
+
+
+def shorten_school_years(text: str) -> str:
+    """Leave only the first year of each one: "2012-13" is 2012."""
+    return _SCHOOL_YEAR.sub(r"\1", text)
 
 
 def as_plain_date(value: object) -> object:

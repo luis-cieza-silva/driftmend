@@ -256,6 +256,38 @@ def test_other_ways_to_read(check, reading):
     assert check(code, before, moved).verdict is Verdict.AFFECTED
 
 
+@pytest.mark.parametrize(
+    "use",
+    [
+        "df[df.iloc[:, 1].notna()]",
+        "df[df.iloc[:, 1] > 0]",
+        "df.sort_values(df.columns[1])",
+        "df.nlargest(3, df.columns[1])",
+        "df.drop_duplicates(subset=[df.columns[1]])",
+        "df[~df.iloc[:, 1].duplicated()]",
+    ],
+)
+def test_a_column_that_is_used_and_is_not_in_the_table(check, use):
+    """Its figures are not in the table: only which rows it has, or their order."""
+    code = f"""
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path)
+    df = {use}
+    return pd.DataFrame({{"place": list(df["Department"])}})
+"""
+    before = make_rows()
+    after = [
+        [row[0], "Other" if not n else 100 - n, *row[1:]]
+        for n, row in enumerate(make_rows(more=7))
+    ]
+
+    assert check(code, before, make_rows(more=7)).verdict is Verdict.NOT_AFFECTED
+    assert check(code, before, after).verdict is Verdict.AFFECTED
+
+
 def test_a_script_with_another_file_and_the_year_of_the_name(check, tmp_path):
     (tmp_path / "helper_of_test.py").write_text("SHEET = 'Data'\n")
     code = """

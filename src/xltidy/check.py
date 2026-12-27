@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
+from xltidy._dates import shorten_school_years
 from xltidy._local import run_locally
 from xltidy._process import RunError, clean
 from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
@@ -329,7 +330,7 @@ class _Columns:
     def _review_pair(self, pair: Pair, lines: list[int]) -> None:
         text = f"{_quote(pair.before)} is now {_quote(pair.after)}"
         is_broken = self._read is None and self._is_named(pair.before)
-        if pair.doubt is Doubt.OTHER_PERIOD:
+        if pair.doubt is Doubt.OTHER_PERIOD or _has_other_school_year(pair):
             if self._slides(pair):
                 text += ", and the other periods are also there."
                 self._judge._add(Kind.PERIOD, text, lines, is_sure=is_broken)
@@ -500,6 +501,17 @@ def _find_limit(sheet: SheetChange) -> str | None:
         if not form.is_table or not form.has_header:
             return "it has no header to compare its columns."
     return None
+
+
+def _has_other_school_year(pair: Pair) -> bool:
+    """Tell whether that is all that changed: "Dollars of 2012-13" and "of 2013-14"."""
+    if pair.doubt not in (Doubt.OTHER_NAME, Doubt.OTHER_WORDS):
+        return False
+    before, after = (
+        simplify(shorten_school_years(" ".join(column.names)))
+        for column in (pair.before, pair.after)
+    )
+    return before == after
 
 
 def _is_other_effect(before: list[str], after: list[str]) -> bool:

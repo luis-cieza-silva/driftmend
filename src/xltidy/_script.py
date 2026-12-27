@@ -35,15 +35,21 @@ class _Change:
     rows: Sequence[int]
     columns: Sequence[int] | None = None
     only_figures: bool = False
+    # Each row has another kind of change, and not all the same one.
+    is_mixed: bool = False
 
     def apply(self, cells: list[list]) -> None:
-        for number in self.rows:
+        for position, number in enumerate(self.rows):
             row = cells[number]
             for column in self.columns or range(len(row)):
                 if column < len(row) and (
                     not self.only_figures or _is_figure(row[column])
                 ):
-                    row[column] = change_value(row[column])
+                    row[column] = (
+                        mix_value(row[column], position)
+                        if self.is_mixed
+                        else change_value(row[column])
+                    )
 
 
 class _Workbooks:
@@ -122,6 +128,28 @@ def change_value(value: object) -> object:
     if isinstance(value, time):
         return value.replace(hour=(value.hour + 5) % 24)
     return value
+
+
+def mix_value(value: object, position: int) -> object:
+    """Change which values are empty, repeated or negative, and their order.
+
+    A script can use a column only to choose rows or to sort them. There, adding the
+    same to all the values changes nothing.
+    """
+    if value in ("", None):
+        return value
+    kind = position % 4
+    if kind == 0:
+        return ""
+    if isinstance(value, bool):
+        return kind == 1
+    if isinstance(value, int | float):
+        return {1: 7, 2: -1000 * value - 1, 3: 1000 * value + 1}[kind]
+    if isinstance(value, str):
+        return {1: "same", 2: "zz" + value, 3: "  A" + value}[kind]
+    if isinstance(value, date | datetime):
+        return value.replace(year={1: 2001, 2: 1950, 3: 2090}[kind], month=1, day=1)
+    return change_value(value)
 
 
 class _Script:
@@ -262,7 +290,9 @@ def _find_used(
     used = {}
 
     def divide(columns: list[int]) -> None:
-        effect = find_effect(sheet, data, columns)
+        effect = find_effect(sheet, data, columns) or find_effect(
+            sheet, data, columns, is_mixed=True
+        )
         if not effect:
             return
         if len(columns) == 1:
