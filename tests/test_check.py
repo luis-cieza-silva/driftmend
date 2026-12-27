@@ -4,41 +4,20 @@ import sys
 from datetime import date
 
 import pytest
-import xlsxwriter
 from typer.testing import CliRunner
 
 from xltidy.check import Kind, Verdict, check_script
 from xltidy.cli import app
 from xltidy.usage import read_usage
 
-PLACES = ["Amazonas", "Ancash", "Cusco", "Lima", "Piura", "Puno", "Tacna", "Ucayali"]
-HEADER = ["Department", "Sales", "Cost"]
-BY_NAME = """
-import pandas as pd
-
-
-def transform(path):
-    df = pd.read_excel(path, sheet_name="Data")
-    df = df[["Department", "Sales"]]
-    return df.groupby("Department", as_index=False).sum()
-"""
-BY_PLACE = """
-import pandas as pd
-
-
-def transform(path):
-    df = pd.read_excel(path)
-    return pd.DataFrame({"place": df.iloc[:, 0], "sales": df.iloc[:, 1]})
-"""
-
-
-def make_rows(header=HEADER, places=PLACES, more=0):
-    """The figures of each file are others, as in a report of another year."""
-    rows = [
-        [place, *((n + 2) * 10**c + more for c in range(1, len(header)))]
-        for n, place in enumerate(places)
-    ]
-    return [header, *rows]
+from .scripts import (
+    BY_NAME,
+    BY_PLACE,
+    PLACES,
+    make_rows,
+    move_sales,
+    write,
+)
 
 
 @pytest.fixture
@@ -54,23 +33,6 @@ def check(tmp_path):
         return check_script(script, *paths, timeout=60)
 
     return run
-
-
-def write(path, rows, sheet="Data"):
-    with xlsxwriter.Workbook(path) as book:
-        dates = book.add_format({"num_format": "yyyy-mm-dd"})
-        page = book.add_worksheet(sheet)
-        for r, row in enumerate(rows):
-            for c, value in enumerate(row):
-                if isinstance(value, date):
-                    page.write_datetime(r, c, value, dates)
-                elif value is not None:
-                    page.write(r, c, value)
-
-
-def move_sales(rows):
-    """Put a new column before the sales."""
-    return [[row[0], "Region" if not n else n, *row[1:]] for n, row in enumerate(rows)]
 
 
 @pytest.mark.parametrize("code", [BY_NAME, BY_PLACE])
@@ -118,6 +80,39 @@ def test_another_name_is_not_clear(check):
 
     assert result.verdict is Verdict.AFFECTED
     assert not result.findings[0].is_clear
+
+
+def test_a_script_written_for_both_names(check):
+    """The new name has other words, but whoever wrote the script knows what it is."""
+    header = ["Department of destination", "Sales", "Cost"]
+    names = f"df.rename(columns={{'{header[0]}': 'Department'}})"
+    code = BY_NAME.replace("    df = df[[", f"    df = {names}\n    df = df[[")
+
+    result = check(code, make_rows(), make_rows(header, more=7))
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+    assert any("the script has both names" in text for text in result.harmless)
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        BY_PLACE.replace("(path)\n", "(path, header=1)\n").replace("sales", "Total"),
+        BY_NAME.replace('sheet_name="Data"', "header=1").replace("Sales", "Total"),
+    ],
+)
+def test_the_last_line_of_a_name_does_not_say_which_one_it_is(check, code):
+    """The script says "Total", and that is the end of both names."""
+
+    def make_report(top, more=0):
+        header = ["Department", "Total", "Cost"]
+        return [[None, top, "Other"], *make_rows(header, more=more)]
+
+    result = check(
+        code, make_report("Current dollars"), make_report("Constant dollars", more=7)
+    )
+
+    assert result.verdict is not Verdict.NOT_AFFECTED
 
 
 def test_a_column_that_moved_only_affects_who_reads_by_place(check):
@@ -211,6 +206,18 @@ def test_the_periods_that_move_to_other_columns(check):
 
     assert result.verdict is Verdict.NOT_SURE
     assert result.findings[0].kind is Kind.PERIOD
+
+
+def test_the_months_of_another_year(check):
+    """Each year has its months: April is always the same column."""
+
+    def make_months(year, more=0):
+        names = [f"Sales {year}-{month:02}-01" for month in (4, 8, 12)]
+        return make_rows(["Department", *names], more=more)
+
+    result = check(BY_PLACE, make_months(2023), make_months(2024, more=7))
+
+    assert result.verdict is Verdict.NOT_AFFECTED
 
 
 def test_a_date_that_it_uses(check):

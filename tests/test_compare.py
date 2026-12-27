@@ -5,7 +5,7 @@ import pytest
 from openpyxl import Workbook
 from typer.testing import CliRunner
 
-from xltidy._dates import find_latest_year_month, hide_periods
+from xltidy._dates import find_latest_year_month, hide_periods, hide_years
 from xltidy._units import find_unit_phrase
 from xltidy.cli import app
 from xltidy.compare import Doubt, compare_files, find_files
@@ -480,6 +480,20 @@ def test_without_dates_the_order_is_by_name(tmp_path):
 )
 def test_find_latest_year_month(text, expected):
     assert find_latest_year_month(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Dollars of 2012-13", "Dollars of #"),
+        ("1999-00", "#"),
+        ("2024-04", "#-04"),
+        ("2024-04-01", "#-04-01"),
+        ("Fall 2010", "Fall #"),
+    ],
+)
+def test_hide_years(text, expected):
+    assert hide_years(text) == expected
 
 
 @pytest.mark.parametrize(

@@ -19,9 +19,16 @@ def as_data(check: Check) -> dict:
 
 
 def tell(check: Check) -> list[Line]:
-    lines = [_tell_verdict(check)]
+    text = f"The script ran {check.runs:,} times on copies. Nothing was changed."
+    lines = [_tell_verdict(check), *tell_details(check)]
+    return lines if check.problem else [*lines, Line(""), Line(text, style="dim")]
+
+
+def tell_details(check: Check) -> list[Line]:
+    """Tell what was found, without the answer."""
+    lines = []
     if check.problem:
-        return [*lines, Line(check.problem, 1)]
+        return [Line(check.problem, 1)]
     if error := check.error:
         where = f"Line {error.line}: " if error.line else ""
         lines.append(Line(f"{where}{error.type}: {error.message}", 1))
@@ -44,8 +51,7 @@ def tell(check: Check) -> list[Line]:
         if more := len(check.harmless) - _MAX_HARMLESS:
             if more > 0:
                 lines.append(Line(f"And {more:,} more. Use --json to see them.", 1))
-    text = f"The script ran {check.runs:,} times on copies. Nothing was changed."
-    return [*lines, Line(""), Line(text, style="dim")]
+    return lines
 
 
 def _tell_verdict(check: Check) -> Line:

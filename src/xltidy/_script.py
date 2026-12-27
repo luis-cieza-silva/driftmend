@@ -168,8 +168,8 @@ class _Script:
                 f"It needs a function {FUNCTION}(path) that returns a table."
             )
 
-    def run(self, file: str):
-        """Return the table that the script makes, with its index as columns."""
+    def make_table(self, file: str):
+        """Return the table exactly as the script makes it."""
         import pandas as pd
 
         self.runs += 1
@@ -178,6 +178,15 @@ class _Script:
         if not isinstance(table, pd.DataFrame):
             kind = type(table).__name__
             raise TypeError(f"{FUNCTION} returned {kind}, and not a pandas DataFrame.")
+        return table
+
+    def run(self, file: str):
+        """Return the table that the script makes, with its index as columns."""
+        return self.show_index(self.make_table(file))
+
+    def show_index(self, table):
+        import pandas as pd
+
         if not isinstance(table.index, pd.RangeIndex):
             table = table.reset_index(allow_duplicates=True, names=_name_index(table))
         return table
@@ -194,6 +203,21 @@ def _name_index(table) -> list[str]:
         str(n) if n is not None else f"index {i}"
         for i, n in enumerate(table.index.names)
     ]
+
+
+def _save_table(table, path: str) -> list[int]:
+    """Save it as CSV, with its index only if it says something.
+
+    Return the first values of the index that was left out, if it is not 0, 1, 2...
+    """
+    index = table.index
+    # What is left after choosing or sorting rows: the number of each one.
+    is_number = index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
+    if not is_number:
+        table = table.reset_index(allow_duplicates=True, names=_name_index(table))
+    table.to_csv(path, index=False, lineterminator="\n")
+    is_plain = list(index) == list(range(len(index)))
+    return [int(n) for n in index[:3]] if is_number and not is_plain else []
 
 
 def _describe(error: BaseException, line: int | None) -> dict:
@@ -232,7 +256,7 @@ def _have_same_values(some, others) -> bool:
 
 
 def _examine(
-    script: _Script, workbooks: _Workbooks, file: str, first_rows: dict
+    script: _Script, workbooks: _Workbooks, file: str, first_rows: dict, plain=None
 ) -> dict:
     """Return the table that the script makes of a file, and what it uses to make it."""
     workbooks.read.clear()
@@ -241,6 +265,9 @@ def _examine(
         "columns": [str(name) for name in table.columns],
         "rows": len(table),
         "is_repeatable": not _find_differences(table, script.run(file)),
+        # The same as without this program between pandas and the file.
+        "is_plain": plain is None
+        or not _find_differences(script.show_index(plain), table),
         "sheets": {},
     }
     if not answer["is_repeatable"]:
@@ -340,24 +367,33 @@ def _is_figure(value: object) -> bool:
 
 
 def examine(request: dict) -> dict:
-    """Run the script with both files, and return what it uses of each one."""
+    """Run the script with both files, and return what it uses of each one.
+
+    Before that, save the table that it makes of each file that was asked for.
+    """
     workbooks = _Workbooks()
-    try:
-        workbooks.install()
-    except ImportError as error:
-        return {"problem": _describe(error, None)}
-    answer: dict = {}
-    script = None
+    answer: dict = {"tables": {}}
+    script = plain = None
     try:
         script = _Script(Path(request["script"]), workbooks)
+        for name, (file, path) in request["tables"].items():
+            try:
+                table = script.make_table(file)
+                left_out = _save_table(table, path)
+                answer["tables"][name] = {"error": None, "left_out": left_out}
+            except (Exception, SystemExit) as error:
+                answer["tables"][name] = {"error": script.describe(error)}
+            else:
+                plain = table if name == "after" else plain
+        workbooks.install()
         file, first_rows = request["before"]
         answer["before"] = _examine(script, workbooks, file, first_rows)
     except (Exception, SystemExit) as error:
         found = script.describe(error) if script else _describe_load(error, request)
-        return {"problem": found}
+        return {**answer, "problem": found}
     try:
         file, first_rows = request["after"]
-        answer["after"] = _examine(script, workbooks, file, first_rows)
+        answer["after"] = _examine(script, workbooks, file, first_rows, plain)
     except (Exception, SystemExit) as error:
         answer["error"] = script.describe(error)
     answer["runs"] = script.runs

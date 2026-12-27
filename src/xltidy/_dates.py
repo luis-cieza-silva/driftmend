@@ -51,7 +51,7 @@ _PERIOD = (
 _PERIODS = re.compile(
     rf"(?:{_PERIOD})(?:(?:[\s.,'’/–-]|del?\b|a\b|to\b)*(?:{_PERIOD}))*"
 )
-_SCHOOL_YEAR = re.compile(r"(?<!\d)((?:19|20)[0-9]{2})[-–/][0-9]{2}(?!\d)")
+_SCHOOL_YEAR = re.compile(r"(?<!\d)((?:19|20)[0-9]{2})[-–/]([0-9]{2})(?![-–/]?\d)")
 _COMPACT = re.compile(r"([12][0-9]{3})(0[1-9]|1[0-2])([0-3][0-9])?")
 _YEAR_MONTH = re.compile(r"([12][0-9]{3})[-/.]([0-9]{1,2})")
 _MONTH_YEAR = re.compile(r"([0-9]{1,2})[-/.]([12][0-9]{3})")
@@ -129,9 +129,19 @@ def hide_periods(text: str) -> str:
     return _PERIODS.sub("#", simplify_letters(text))
 
 
+def hide_years(text: str) -> str:
+    """Leave the months and the days: "2024-04-01" is "#-04-01"."""
+    return _YEAR.sub("#", shorten_school_years(text))
+
+
 def shorten_school_years(text: str) -> str:
-    """Leave only the first year of each one: "2012-13" is 2012."""
-    return _SCHOOL_YEAR.sub(r"\1", text)
+    """Leave only the first year of each one: "2012-13" is 2012, and 2012-04 is not."""
+
+    def shorten(match: re.Match) -> str:
+        is_next = (int(match[1]) + 1) % 100 == int(match[2])
+        return match[1] if is_next else match[0]
+
+    return _SCHOOL_YEAR.sub(shorten, text)
 
 
 def as_plain_date(value: object) -> object:

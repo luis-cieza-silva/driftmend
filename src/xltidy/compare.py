@@ -234,6 +234,17 @@ class FileChange:
         return self.before.type != self.after.type
 
     @property
+    def likeness(self) -> float:
+        """Return the part of the columns that is in both files, with the same name."""
+        alone = [*self.new_sheets, *self.gone_sheets]
+        total = sum(len(form.columns) for form in alone)
+        same = 0
+        for sheet in self.sheets:
+            total += max(len(f.columns) for f in (sheet.before, sheet.after))
+            same += sum(pair.before.key == pair.after.key for pair in sheet.pairs)
+        return same / total if total else 1.0
+
+    @property
     def has_other_order(self) -> bool:
         """Tell whether the sheets that are in both files are in another order."""
         places = [self.after.forms.index(sheet.after) for sheet in self.sheets]
@@ -299,7 +310,7 @@ def compare_files(paths: Sequence[Path]) -> Comparison:
     files, problems, order = [], [], {}
     for path in paths:
         name = path.name if names[path.name] == 1 else str(path)
-        file = _read(path, name)
+        file = read_file(path, name)
         if file.problem:
             problems.append(file)
             continue
@@ -317,7 +328,7 @@ def compare_files(paths: Sequence[Path]) -> Comparison:
 
 def compare_pair(before: Path, after: Path) -> FileChange:
     """Compare two files in this order. One that cannot be read has its problem."""
-    files = [_read(path, path.name) for path in (before, after)]
+    files = [read_file(path, path.name) for path in (before, after)]
     return compare_two(*files)
 
 
@@ -349,7 +360,8 @@ def _is_same(before: File, after: File) -> bool:
     return places[0] == places[1] and not compare_two(before, after).is_other_form
 
 
-def _read(path: Path, name: str) -> File:
+def read_file(path: Path, name: str) -> File:
+    """Read the form of its sheets. If it cannot be read, it has its problem."""
     try:
         book = read_book(path)
     except (ReadError, OSError) as error:

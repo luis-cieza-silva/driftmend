@@ -24,7 +24,15 @@ from xltidy.inspection import (
     show_differences,
     summarize,
 )
+from xltidy.outcome import Outcome, Run
 from xltidy.read import read_book
+from xltidy.run import StateError, run_script
+from xltidy.run import accept as accept_table
+from xltidy.run_view import as_data as run_as_data
+from xltidy.run_view import render as render_run
+from xltidy.run_view import tell as tell_run
+from xltidy.run_view import tell_history
+from xltidy.state import State
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -45,6 +53,24 @@ _ForAI = Annotated[
 ]
 
 
+_Script = Annotated[
+    Path,
+    typer.Argument(exists=True, dir_okay=False, help="The Python script: .py."),
+]
+_StateFolder = Annotated[
+    Path | None,
+    typer.Option(
+        "--state",
+        file_okay=False,
+        help="The folder where run keeps its files. Without it, .xltidy next to the "
+        "script.",
+    ),
+]
+_AsJson = Annotated[
+    bool, typer.Option("--json", metavar=_FLAG, help="Print JSON, for programs.")
+]
+
+
 @app.callback(
     epilog="""How to use it:
 
@@ -53,6 +79,10 @@ _ForAI = Annotated[
   3. See if it affects your script:
 
      xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+
+  4. Get the table, only if it can be trusted:
+
+     xltidy run transform.py 2024.xlsx --out table.csv
 
 To see the options of a command: xltidy compare --help"""
 )
@@ -235,10 +265,7 @@ The exit code is 0 if the change does not affect the script, 1 if it does, and 2
 is not sure."""
 )
 def check(
-    script: Annotated[
-        Path,
-        typer.Argument(exists=True, dir_okay=False, help="The Python script: .py."),
-    ],
+    script: _Script,
     before: Annotated[
         Path,
         typer.Option(exists=True, dir_okay=False, help="A file that it reads well."),
@@ -270,3 +297,151 @@ def check(
         Screen().show_lines(tell_check(result))
     if result.verdict is not Verdict.NOT_AFFECTED:
         raise typer.Exit(code=1 if result.verdict is Verdict.AFFECTED else 2)
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy run transform.py 2024.xlsx --out table.csv
+  xltidy run transform.py 2024.xlsx --out table.csv --earlier reports/
+
+In a cron, load the table only if it was delivered:
+
+  xltidy run transform.py new.xlsx --out table.csv && python load.py
+
+The exit code is 0 if the table was delivered, 1 if it stopped because the table would
+be wrong, and 2 if it is not sure. The script needs the same as for check."""
+)
+def run(
+    script: _Script,
+    file: _File,
+    out: Annotated[Path, typer.Option(help="Where to write the table: .csv.")],
+    accept_doubts: Annotated[
+        bool,
+        typer.Option(
+            "--accept-doubts",
+            metavar=_FLAG,
+            help="Deliver the table also if it is not sure. If it is sure that it is "
+            "wrong, it always stops.",
+        ),
+    ] = False,
+    earlier: Annotated[
+        Path | None,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            help="A folder with files of before that the script reads well. One of "
+            "each form is kept, to test the script with them each time.",
+        ),
+    ] = None,
+    state: _StateFolder = None,
+    timeout: Annotated[
+        int, typer.Option(min=1, help="Most seconds to wait for the script.")
+    ] = TIMEOUT,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Deliver the table of a script, or stop if the file changed and it would be wrong.
+
+    If it stops, the table of before stays as it was. It never changes the script.
+    """
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = run_script(
+            script,
+            file,
+            out,
+            accept_doubts=accept_doubts,
+            earlier=earlier,
+            root=state,
+            timeout=timeout,
+        )
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=2) from error
+    _show_run(result, for_ai, as_json)
+    if result.outcome is Outcome.STOPPED:
+        is_wrong = result.broken or result.check.verdict is Verdict.AFFECTED
+        raise typer.Exit(code=1 if is_wrong else 2)
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy accept transform.py"""
+)
+def accept(
+    script: _Script,
+    state: _StateFolder = None,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Deliver the table that run stopped, after you reviewed it.
+
+    Its file is a good one from then on, and the next ones are compared with it.
+    """
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = accept_table(script, root=state)
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    _show_run(result, for_ai, as_json)
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy history transform.py"""
+)
+def history(
+    script: _Script, state: _StateFolder = None, as_json: _AsJson = False
+) -> None:
+    """List what run did each time, and why."""
+    records = State(script, state).list_records()
+    if as_json:
+        typer.echo(json.dumps(records, ensure_ascii=False))
+    else:
+        Screen().show_lines(tell_history(records))
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy show transform.py
+  xltidy show transform.py 12"""
+)
+def show(
+    script: _Script,
+    number: Annotated[
+        int | None,
+        typer.Argument(help="The number of the run in history. Without it, the last."),
+    ] = None,
+    state: _StateFolder = None,
+    as_json: _AsJson = False,
+) -> None:
+    """Show all that was said in one run."""
+    records = State(script, state).list_records()
+    wanted = [r for r in records if number in (None, r["number"])]
+    if not wanted:
+        typer.echo("Error: There is no run with that number.", err=True)
+        raise typer.Exit(code=1)
+    record = wanted[-1]
+    if as_json:
+        typer.echo(json.dumps(record, ensure_ascii=False))
+    else:
+        Screen().show_text(
+            f"Run {record['number']}, {record.get('when', '')}\n\n"
+            f"{record.get('text', 'It did not finish.')}"
+        )
+
+
+def _show_run(result: Run, for_ai: bool, as_json: bool) -> None:
+    if as_json:
+        typer.echo(json.dumps(run_as_data(result), ensure_ascii=False))
+    elif for_ai:
+        typer.echo(render_run(result))
+    else:
+        Screen().show_lines(tell_run(result))

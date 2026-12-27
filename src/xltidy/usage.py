@@ -30,6 +30,18 @@ class Usage:
         names = _list_names(column)
         return self._find(simplify, names) if not self.find_name(column) else []
 
+    def tells_apart(self, before: Column, after: Column) -> bool:
+        """Tell whether the script has a name that is only of each one of them.
+
+        "Total" says nothing of "Current dollars, Total" and "Constant dollars, Total".
+        """
+        names = [
+            {simplify_exactly(name) for name in _list_names(column)}
+            for column in (before, after)
+        ]
+        texts = {simplify_exactly(text) for text in self.texts}
+        return all(texts & (some - others) for some, others in (names, names[::-1]))
+
     def find_sheet(self, name: str) -> list[int]:
         return sorted(self.texts.get(name, ()))
 
