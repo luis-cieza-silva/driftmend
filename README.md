@@ -3,6 +3,7 @@
 A script reads an Excel report that comes out every month or every year. One day the report changes, and the script fails, or takes other figures without an error. xltidy finds what changed.
 
 - `compare` says which files of a report changed their form, and what changed.
+- `check` says if what changed affects your script, and in which line.
 - `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
 
 It works in the terminal, for people, for programs and for AI agents. It does not change your files and does not use AI.
@@ -56,6 +57,45 @@ The order comes from the dates in the names or the titles of the files; if one h
 
 The exit code is 0 if all the files have the same form, 1 if something changed, and 2 if a file could not be compared. Use `--json` to get every column in a program.
 
+## Check if a change affects your script
+
+```
+xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+```
+
+`--before` is a file that the script reads well, and `--after` is the new one. The script needs a function `transform(path)` that reads one Excel file with pandas and returns a DataFrame:
+
+```python
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Sales")
+    df = df[["Department", "Amount"]]
+    return df.groupby("Department", as_index=False).sum()
+```
+
+```
+The new file affects your script: it stops.
+  Line 6: KeyError: ['Department'] not in index
+
+What affects it
+  Lines 6 and 7: "Department" is now "Dept." (20 of 20 texts are the same).
+    Clear: there is one way to repair it.
+
+It changed, and does not affect it
+  "Amount" moved from C to D: the script looks for it by its name.
+```
+
+It also finds the change that gives a wrong table without an error, such as a script that takes the third column when the third one is now another. To know it, `check` runs the script many times with one column changed in memory, and sees if the table changes. So:
+
+- **`transform` has to do nothing else.** If it also saves in a database, that happens too. It runs in this computer with your permissions, without your environment variables.
+- **pandas and what the script needs have to be installed** in the same Python as xltidy.
+- **It never says that all is well if it could not check it**, for example if the script reads the file without pandas.
+- **It does not review the values.** If "Lima" is now "LIMA" and the script looks for "Lima", it may not see it.
+
+The exit code is 0 if the change does not affect the script, 1 if it does, and 2 if it is not sure and somebody has to look.
+
 ## Inspect a file
 
 ```
@@ -102,7 +142,7 @@ With `inspect`, it prints exact values in plain text, with the format of each ce
 
 ## Earlier versions
 
-xltidy used to turn an Excel file into tables with a recipe, using the commands `check` and `convert`. They are not part of it any more. The last version with them is in the tag [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).
+xltidy used to turn an Excel file into tables with a recipe, using the command `convert` and another `check`. They are not part of it any more. The last version with them is in the tag [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).
 
 ## License
 
@@ -113,6 +153,7 @@ xltidy used to turn an Excel file into tables with a recipe, using the commands 
 Un script lee un reporte en Excel que sale cada mes o cada año. Un día el reporte cambia, y el script falla o toma otras cifras sin ningún error. xltidy encuentra qué cambió.
 
 - `compare` dice qué archivos de un reporte cambiaron de forma y qué cambió.
+- `check` dice si lo que cambió afecta a tu script y en qué línea.
 - `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
 
 Funciona en la terminal, para personas, programas y agentes de IA. No modifica tus archivos y no usa IA.
@@ -138,6 +179,23 @@ Un reporte que sale cada mes o cada año a veces cambia: una columna nueva mueve
 
 El código de salida es 0 si todos tienen la misma forma, 1 si algo cambió y 2 si algún archivo no se pudo comparar. Con `--json`, un programa recibe el detalle de cada columna.
 
+### Revisar si un cambio afecta a tu script
+
+```
+xltidy check transformar.py --before 2023.xlsx --after 2024.xlsx
+```
+
+`--before` es un archivo que el script lee bien y `--after` es el nuevo. El script necesita una función `transform(path)` que lea un Excel con pandas y devuelva un DataFrame. `check` dice si el cambio lo afecta, en qué línea y si el arreglo es claro. También encuentra el cambio que da una tabla equivocada sin ningún error, como cuando el script toma la tercera columna y ahora la tercera es otra.
+
+Para saberlo, ejecuta el script muchas veces con una columna cambiada en memoria y mira si la tabla cambia. Por eso:
+
+- **`transform` no debe hacer nada más.** Si también guarda en una base de datos, eso ocurre. Se ejecuta en tu computadora con tus permisos, sin tus variables de entorno.
+- **pandas y lo que necesite el script deben estar instalados** en el mismo Python que xltidy.
+- **Nunca dice que todo está bien si no lo pudo revisar**, por ejemplo si el script lee el archivo sin pandas.
+- **No revisa los valores.** Si «Lima» ahora es «LIMA» y el script busca «Lima», puede no verlo.
+
+El código de salida es 0 si el cambio no afecta al script, 1 si lo afecta y 2 si no es seguro y alguien debe mirarlo.
+
 ### Inspeccionar un archivo
 
 ```
@@ -157,4 +215,4 @@ Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus colum
 
 ### Versiones anteriores
 
-Antes, xltidy convertía un Excel en tablas con una receta, con los comandos `check` y `convert`. Ya no son parte del programa. La última versión que los tiene está en la etiqueta [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).
+Antes, xltidy convertía un Excel en tablas con una receta, con el comando `convert` y otro `check`. Ya no son parte del programa. La última versión que los tiene está en la etiqueta [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).

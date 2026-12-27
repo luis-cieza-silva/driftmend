@@ -18,6 +18,7 @@ xltidy = "xltidy.cli:app"
 
 [dependency-groups]
 dev = [
+    "pandas>=3.1.2",
     "pytest",
     "ruff",
     "xlsxwriter>=3.3.7",

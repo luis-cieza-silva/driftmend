@@ -1,0 +1,525 @@
+"""Say if a change of a file affects the script that reads it, and in which lines.
+
+It joins three things: what changed between two files, what the script names, and what
+the script really uses, which is known by running it.
+"""
+
+import json
+import shutil
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
+
+from xltidy._local import run_locally
+from xltidy._process import RunError, clean
+from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
+from xltidy.form import Column, simplify
+from xltidy.usage import Usage, read_usage
+
+TIMEOUT = 300
+_PROGRAM = "import xltidy._script as script\nscript.main()"
+_WHOLE = ["*"]
+_SIDES = "start", "end"
+
+
+class Verdict(StrEnum):
+    NOT_AFFECTED = "not affected"
+    AFFECTED = "affected"
+    NOT_SURE = "not sure"
+
+
+class Kind(StrEnum):
+    SHEET = "sheet"
+    # The column has another name, is not there, or is in another place.
+    NAME = "name"
+    GONE = "gone"
+    PLACE = "place"
+    # It may be another column, although its name or its place say that it is the same.
+    CONTENT = "content"
+    PERIOD = "period"
+    UNIT = "unit"
+    ROWS = "rows"
+    # The table of the script is not like the one before.
+    TABLE = "table"
+    # Something that could not be reviewed.
+    LIMIT = "limit"
+
+
+@dataclass(frozen=True, slots=True)
+class Finding:
+    """One change that matters for the script."""
+
+    kind: Kind
+    text: str
+    # The lines of the script that it is about. Empty if they are not known.
+    lines: tuple[int, ...] = ()
+    # It affects the script. If not, it perhaps does and a person has to look at it.
+    is_sure: bool = True
+    # There is only one way to repair it.
+    is_clear: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptError:
+    type: str
+    message: str
+    line: int | None = None
+
+
+@dataclass(slots=True)
+class Check:
+    verdict: Verdict
+    findings: list[Finding] = field(default_factory=list)
+    # How the script stops with the new file.
+    error: ScriptError | None = None
+    # Why nothing could be said of the script.
+    problem: str | None = None
+    # What changed in the sheets that the script reads, without an effect on it.
+    harmless: list[str] = field(default_factory=list)
+    # How many times the script ran.
+    runs: int = 0
+
+
+def check_script(
+    script: Path, before: Path, after: Path, *, timeout: float = TIMEOUT
+) -> Check:
+    """Say if the script works with the new file as it did with the one before.
+
+    It runs the script many times with copies of both files. Nothing is saved.
+    """
+    try:
+        usage = read_usage(script.read_bytes())
+    except (SyntaxError, ValueError) as error:
+        return _stop(f"The script is not valid Python: {error}")
+    change = compare_pair(before, after)
+    for file in (change.before, change.after):
+        if file.problem:
+            return _stop(f"{file.name} could not be compared. {file.problem}")
+    try:
+        answer = _run(script, before, after, change, timeout)
+    except RunError as error:
+        return _stop(str(error))
+    return judge(change, usage, answer)
+
+
+def _stop(problem: str, runs: int = 0) -> Check:
+    return Check(Verdict.NOT_SURE, problem=problem, runs=runs)
+
+
+def _run(
+    script: Path, before: Path, after: Path, change: FileChange, timeout: float
+) -> dict:
+    with tempfile.TemporaryDirectory() as folder:
+        request: dict = {"script": str(script.resolve())}
+        files = {"before": (before, change.before), "after": (after, change.after)}
+        for name, (path, file) in files.items():
+            # With its name, because a script can read the year from it.
+            copy = Path(folder, name, path.name)
+            copy.parent.mkdir()
+            shutil.copyfile(path, copy)
+            request[name] = [str(copy), list_first_rows(file)]
+        output, errors = run_locally(
+            _PROGRAM, json.dumps(request).encode(), timeout, str(Path.cwd())
+        )
+    try:
+        return json.loads(output)
+    except ValueError as error:
+        last = errors.splitlines()[-1] if errors else "It said nothing."
+        raise RunError(f"The script ended all the program. {last}") from error
+
+
+def list_first_rows(file: File) -> dict[str, int]:
+    return {f.sheet: f.first_data_row for f in file.forms if f.first_data_row}
+
+
+def judge(change: FileChange, usage: Usage, answer: dict) -> Check:
+    """Join what changed with what the script names and uses."""
+    if "problem" in answer:
+        error = _read_error(answer["problem"])
+        if error.type == "ModuleNotFoundError":
+            return _stop(
+                f"{error.message}. The script runs with the Python of this tool, so "
+                f"install there what it needs: {sys.executable}"
+            )
+        where = f" in line {error.line}" if error.line else ""
+        return _stop(
+            "The script does not work with the file of before, so there is nothing to "
+            f"compare. {error.type}{where}: {error.message}"
+        )
+    before, after = answer["before"], answer.get("after")
+    runs = answer["runs"]
+    tables = [table for table in (before, after) if table]
+    if not all(table["is_repeatable"] for table in tables):
+        return _stop(
+            "The script gives another table each time with the same file, so they "
+            "cannot be compared.",
+            runs,
+        )
+    if not before["sheets"]:
+        return _stop(
+            "The script did not read the file with pandas, so it is not known what it "
+            "uses.",
+            runs,
+        )
+    if not any(sheet and sheet["columns"] for sheet in before["sheets"].values()):
+        return _stop(
+            "The table of the script is the same with other data in the file, so it is "
+            "not known what it uses.",
+            runs,
+        )
+    error = _read_error(answer["error"]) if "error" in answer else None
+    judged = _Judge(change, usage, before, after)
+    judged.review()
+    findings = sorted(
+        dict.fromkeys(judged.findings), key=lambda f: (not f.is_sure, f.lines or (0,))
+    )
+    if error or any(finding.is_sure for finding in findings):
+        verdict = Verdict.AFFECTED
+    else:
+        verdict = Verdict.NOT_SURE if findings else Verdict.NOT_AFFECTED
+    return Check(verdict, findings, error, harmless=judged.harmless, runs=runs)
+
+
+def _read_error(data: dict) -> ScriptError:
+    message = " ".join(clean(data["message"]).split())
+    return ScriptError(clean(data["type"]), message, data["line"])
+
+
+class _Judge:
+    def __init__(
+        self, change: FileChange, usage: Usage, before: dict, after: dict | None
+    ):
+        self._change = change
+        self._usage = usage
+        self._before = before
+        # None if the script stopped with the new file.
+        self._after = after
+        self.findings: list[Finding] = []
+        self.harmless: list[str] = []
+
+    def _add(self, kind: Kind, text: str, lines=(), **options) -> None:
+        self.findings.append(Finding(kind, text, tuple(lines), **options))
+
+    def review(self) -> None:
+        for name, used in self._before["sheets"].items():
+            if used is None:
+                text = f'The data of the sheet "{name}" could not be found.'
+                self._add(Kind.LIMIT, text, is_sure=False)
+            elif used["columns"]:
+                self._review_sheet(name, used)
+        if self._after:
+            self._review_table()
+
+    def _review_sheet(self, name: str, used: dict) -> None:
+        lines = self._usage.find_sheet(name)
+        sheet = next((s for s in self._change.sheets if s.before.sheet == name), None)
+        if sheet is None:
+            self._add(Kind.SHEET, f'The sheet "{name}" is gone.', lines)
+            return
+        now = sheet.after.sheet
+        read = self._after["sheets"].get(now) if self._after else None
+        if self._after and now not in self._after["sheets"]:
+            others = ", ".join(f'"{other}"' for other in self._after["sheets"])
+            text = f'The sheet "{name}" is now "{now}", and the script reads {others}.'
+            self._add(Kind.SHEET, text, lines, is_clear=self._is_only_sheet(sheet))
+        elif name != now:
+            text = f'The sheet "{name}" is now "{now}".'
+            if self._after:
+                self.harmless.append(text)
+            elif lines:
+                is_clear = self._is_only_sheet(sheet)
+                self._add(Kind.SHEET, text, lines, is_clear=is_clear)
+        if reason := _find_limit(sheet):
+            self._add(Kind.LIMIT, f'Sheet "{now}": {reason}', is_sure=False)
+            return
+        if sheet.before.scale != sheet.after.scale:
+            units = [f.unit or "not said" for f in (sheet.before, sheet.after)]
+            text = f'The unit was "{units[0]}", and now it is "{units[1]}".'
+            self._add(Kind.UNIT, text)
+        _Columns(self, sheet, used, read).review()
+
+    def _is_only_sheet(self, sheet: SheetChange) -> bool:
+        """Tell whether no other new sheet has the same columns."""
+        keys = {column.key for column in sheet.before.columns}
+        known = {s.before.sheet for s in self._change.sheets}
+        others = [s.after for s in self._change.sheets] + self._change.new_sheets
+        return not any(
+            len(keys & {column.key for column in form.columns}) > len(keys) * 0.8
+            for form in others
+            if form is not sheet.after and form.sheet not in known
+        )
+
+    def _review_table(self) -> None:
+        columns = [self._before["columns"], self._after["columns"]]
+        names = [[simplify(name) for name in some] for some in columns]
+        if sorted(names[0]) == sorted(names[1]):
+            return
+        for text, some, others in (
+            ("has a new column", 1, 0),
+            ("does not have the column", 0, 1),
+        ):
+            for name, key in zip(columns[some], names[some], strict=True):
+                if key not in names[others]:
+                    text = f'The table of the script {text} "{clean(name)}".'
+                    self._add(Kind.TABLE, text)
+
+
+class _Columns:
+    """What happens with the columns of one sheet that the script uses."""
+
+    def __init__(
+        self, judge: _Judge, sheet: SheetChange, used: dict, read: dict | None
+    ):
+        self._judge = judge
+        self._usage = judge._usage
+        self._sheet = sheet
+        self._used = {int(index): names for index, names in used["columns"].items()}
+        self._rows = used
+        self._read = read
+        self._now = (
+            {int(index): names for index, names in read["columns"].items()}
+            if read
+            else {}
+        )
+        self._pairs = {pair.before.index: pair for pair in sheet.pairs}
+        self._columns = {column.index: column for column in sheet.before.columns}
+        self._new_columns = {column.index: column for column in sheet.after.columns}
+        # Where each column that the script uses has to be read now.
+        self._expected: dict[int, int] = {}
+
+    def review(self) -> None:
+        for index in sorted(self._used):
+            self._review_column(index)
+        self._tell_unused()
+        if self._read is None:
+            self._review_unused()
+            self._review_places()
+            return
+        self._review_reading()
+        # With another column in its place, the rows say nothing.
+        if all(target in self._now for target in self._expected.values()):
+            self._review_rows()
+
+    def _review_column(self, index: int) -> None:
+        column = self._columns.get(index)
+        if column is None:
+            text = f"The script uses column {_letter(index)}, which has no name."
+            self._judge._add(Kind.LIMIT, text, is_sure=False)
+            return
+        found = self._find_same_name(column)
+        if found:
+            self._expect(column, found)
+            return
+        lines = self._find_lines(column)
+        pair = self._pairs.get(index)
+        if pair is None:
+            text = f"{_quote(column)} is gone."
+            if self._sheet.is_other_report:
+                text = f"{_quote(column)} was not found: it may be another report."
+            same = next((s for c, s in self._sheet.candidates if c is column), [])
+            if same:
+                names = " and ".join(_quote(other) for other in same)
+                text = f"{text[:-1]}, and {names} has the same texts."
+            self._judge._add(Kind.GONE, text, lines)
+            return
+        self._review_pair(pair, lines)
+
+    def _review_pair(self, pair: Pair, lines: list[int]) -> None:
+        text = f"{_quote(pair.before)} is now {_quote(pair.after)}"
+        is_broken = self._read is None and self._is_named(pair.before)
+        if pair.doubt is Doubt.OTHER_PERIOD:
+            if self._slides(pair):
+                text += ", and the other periods are also there."
+                self._judge._add(Kind.PERIOD, text, lines, is_sure=is_broken)
+            elif is_broken and self._usage.find_name(pair.before):
+                self._judge._add(Kind.PERIOD, text + ".", lines)
+            else:
+                self._judge.harmless.append(f"{text}: only the period is another one.")
+        elif pair.doubt is Doubt.REPEATED:
+            text = f"There are not as many columns called {_quote(pair.before)}."
+            self._judge._add(Kind.CONTENT, text, lines, is_sure=False)
+        elif pair.doubt is Doubt.OTHER_TEXTS:
+            text = f"{_quote(pair.after)} has other texts{_tell_texts(pair)}."
+            self._judge._add(Kind.CONTENT, text, lines, is_sure=False)
+        elif pair.doubt:
+            text += f"{_tell_texts(pair)}. Check that it is the same data."
+            self._judge._add(Kind.NAME, text, lines, is_sure=is_broken)
+        elif pair.before.names != pair.after.names and is_broken:
+            text += f"{_tell_texts(pair)}."
+            self._judge._add(Kind.NAME, text, lines, is_clear=True)
+        self._expect(pair.before, pair.after)
+
+    def _expect(self, before: Column, after: Column) -> None:
+        self._expected[before.index] = after.index
+
+    def _find_same_name(self, column: Column) -> Column | None:
+        """Return the only column with the name that the script looks for."""
+        if not self._usage.find_name(column):
+            return None
+        for take in (lambda c: c.exact_key, lambda c: simplify(c.names[-1])):
+            groups = [
+                [c for c in form.columns if c.names and take(c) == take(column)]
+                for form in (self._sheet.before, self._sheet.after)
+            ]
+            if all(len(group) == 1 for group in groups):
+                found = groups[1][0]
+                pair = self._pairs.get(column.index)
+                is_same = pair and pair.after is found
+                # The same name with other texts can be another column.
+                return None if is_same and not pair.is_sure else found
+        return None
+
+    def _slides(self, pair: Pair) -> bool:
+        """Tell whether the periods moved to other columns, as in the last five years.
+
+        If the one before is not in the new file, nor the new one in the file before,
+        only the name changed: "Dollars of 2023" and "Dollars of 2024".
+        """
+        names = [
+            {column.exact_key for column in form.columns}
+            for form in (self._sheet.before, self._sheet.after)
+        ]
+        return pair.before.exact_key in names[1] or pair.after.exact_key in names[0]
+
+    def _is_named(self, column: Column) -> bool:
+        return bool(
+            self._usage.find_name(column)
+            or self._usage.find_name_without_period(column)
+        )
+
+    def _find_lines(self, column: Column) -> list[int]:
+        return (
+            self._usage.find_name(column)
+            or self._usage.find_name_without_period(column)
+            or self._find_position(column)
+        )
+
+    def _find_position(self, column: Column) -> list[int]:
+        # A number can be anything, so it only says something if it is in one line.
+        lines = self._usage.find_position(column)
+        return lines if len(lines) == 1 else []
+
+    def _review_unused(self) -> None:
+        """Look for the other names that can have made the script stop."""
+        for index, column in self._columns.items():
+            lines = self._usage.find_name(column)
+            if index in self._used or not lines or self._find_same_name(column):
+                continue
+            pair = self._pairs.get(index)
+            if pair is None:
+                text = f"{_quote(column)} is gone. The table does not depend on it."
+                self._judge._add(Kind.GONE, text, lines)
+            elif pair.before.names != pair.after.names:
+                text = f"{_quote(column)} is now {_quote(pair.after)}."
+                self._judge._add(Kind.NAME, text, lines, is_clear=pair.is_sure)
+
+    def _review_places(self) -> None:
+        """Look at what moved, when the script stopped and its table is not known."""
+        for index, target in self._expected.items():
+            if index == target:
+                continue
+            column, after = self._columns[index], self._new_columns[target]
+            text = f"{_quote(column)} moved from {column.letter} to {after.letter}"
+            if self._is_named(column):
+                text += ": the script looks for it by its name."
+                self._judge.harmless.append(text)
+            else:
+                text += ", and the script can be looking for it by its place."
+                lines = self._find_position(column)
+                self._judge._add(Kind.PLACE, text, lines, is_sure=False)
+
+    def _tell_unused(self) -> None:
+        """Say what changed in the columns that the script does not use."""
+        end = ": the script does not use it."
+        for column in self._sheet.gone:
+            if column.index not in self._used and not self._is_named(column):
+                self._judge.harmless.append(f"{_quote(column)} is gone{end}")
+        for pair in self._sheet.renamed:
+            if pair.before.index not in self._used and not self._is_named(pair.before):
+                text = f"{_quote(pair.before)} is now {_quote(pair.after)}{end}"
+                self._judge.harmless.append(text)
+
+    def _review_reading(self) -> None:
+        """Compare the columns that the script reads now with those it should."""
+        for index, target in self._expected.items():
+            column, after = self._columns[index], self._new_columns[target]
+            if target in self._now:
+                if _is_other_effect(self._used[index], self._now[target]):
+                    text = f"{_quote(after)} goes to another column of the table."
+                    self._judge._add(Kind.TABLE, text, self._find_lines(column))
+                elif index != target:
+                    text = (
+                        f"{_quote(column)} moved from {column.letter} to {after.letter}"
+                    )
+                    text += ", and the script finds it."
+                    self._judge.harmless.append(text)
+                continue
+            now = self._new_columns.get(index)
+            text = f"{_quote(column)} moved from {column.letter} to {after.letter}"
+            if index != target and index in self._now and now:
+                text += f", and the script now takes {_quote(now)}"
+            elif index == target:
+                text = f"The script does not use {_quote(after)} any more"
+            pair = self._pairs.get(index)
+            self._judge._add(
+                Kind.PLACE,
+                f"{text}.",
+                self._find_lines(column),
+                is_clear=index != target and bool(pair and pair.is_sure),
+            )
+        moved = {i for i, target in self._expected.items() if target not in self._now}
+        for index in self._now.keys() - set(self._expected.values()) - moved:
+            if index in self._used and index not in self._expected:
+                # What was there is gone or is not known, and it was already said.
+                continue
+            now = self._new_columns.get(index)
+            name = _quote(now) if now else f"column {_letter(index)}"
+            text = f"The script now uses {name}, which it did not use before."
+            self._judge._add(Kind.TABLE, text)
+
+    def _review_rows(self) -> None:
+        start, end = (
+            f"The script leaves out {{}} at the {side} of the data." for side in _SIDES
+        )
+        # A row that is left out can be a total or a note, so it is only a doubt.
+        for key, text, is_sure in (
+            ("unused_first_rows", start, False),
+            ("unused_last_rows", end, False),
+            ("header_as_data", "The script takes {} of the header as data.", True),
+        ):
+            more = self._read[key] - self._rows[key]
+            if more > 0:
+                rows = f"{more} row{'' if more == 1 else 's'}"
+                self._judge._add(Kind.ROWS, text.format(rows), is_sure=is_sure)
+
+
+def _find_limit(sheet: SheetChange) -> str | None:
+    for form in (sheet.before, sheet.after):
+        if not form.is_table or not form.has_header:
+            return "it has no header to compare its columns."
+    return None
+
+
+def _is_other_effect(before: list[str], after: list[str]) -> bool:
+    if _WHOLE in (before, after):
+        return False
+    return {simplify(name) for name in before} != {simplify(name) for name in after}
+
+
+def _tell_texts(pair: Pair) -> str:
+    if not pair.texts:
+        return ""
+    return f" ({pair.texts.count:,} of {pair.texts.total:,} texts are the same)"
+
+
+def _quote(column: Column) -> str:
+    return f'"{column.name}"'
+
+
+def _letter(index: int) -> str:
+    return Column(index, ()).letter
+
+
+__all__ = ["Check", "Finding", "Kind", "ScriptError", "Verdict", "check_script"]

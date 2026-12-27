@@ -16,20 +16,25 @@ from xltidy._process import exchange
 _ENVIRONMENT = ("SYSTEMROOT", "TMPDIR", "TEMP", "TMP")
 
 
-def run_locally(program: str, request: bytes, timeout: float) -> tuple[bytes, str]:
-    """Run Python code that reads the request from its input, and return its output."""
+def run_locally(
+    program: str, request: bytes, timeout: float, folder: str | None = None
+) -> tuple[bytes, str]:
+    """Run Python code that reads the request from its input, and return its output.
+
+    Without a folder, it runs in an empty one.
+    """
     # The same places to import from, but never the current folder.
     path = [entry for entry in sys.path if os.path.isabs(entry)]
     code = f"import sys\nsys.path[:] = {path!r}\n{program}"
     environment = {key: os.environ[key] for key in _ENVIRONMENT if key in os.environ}
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as empty:
         process = subprocess.Popen(
             [sys.executable, "-I", "-B", "-c", code],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=environment,
-            cwd=folder,
+            cwd=folder or empty,
             # Its own group, to stop also what the program starts.
             start_new_session=True,
         )

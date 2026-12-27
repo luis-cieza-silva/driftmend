@@ -490,6 +490,9 @@ def test_find_latest_year_month(text, expected):
         ("Jan-Mar 25", "#"),
         ("2024-05-31", "#"),
         ("Section 965", "section 965"),
+        ("Dollars of 2012-13", "dollars of #"),
+        ("Dollars of 2012-2013", "dollars of #"),
+        ("Dollars of 2012-130", "dollars of #-130"),
     ],
 )
 def test_hide_periods(text, expected):

@@ -1,0 +1,350 @@
+"""Run a script many times to know what it uses of a file. It runs in another process.
+
+The figures of one column are changed in memory, and the script runs again. If its table
+is not the same, it uses that column. The files and the script are never changed.
+"""
+
+import contextlib
+import importlib.util
+import json
+import os
+import sys
+import traceback
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+FUNCTION = "transform"
+# How many columns are changed at once. Only a group that matters is divided.
+_GROUP = 16
+# How many rows are changed one by one at the start and at the end of the data.
+_EDGE = 12
+_MAX_MESSAGE = 2_000
+# The table of the script has other columns, other rows or could not be made.
+_WHOLE = "*"
+# It gets the sheet, the rows and the columns to change.
+_FindEffect = Callable[..., list[str]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Change:
+    """Which cells have another value, from 0. Without columns, all of the row."""
+
+    sheet: str
+    rows: Sequence[int]
+    columns: Sequence[int] | None = None
+    only_figures: bool = False
+
+    def apply(self, cells: list[list]) -> None:
+        for number in self.rows:
+            row = cells[number]
+            for column in self.columns or range(len(row)):
+                if column < len(row) and (
+                    not self.only_figures or _is_figure(row[column])
+                ):
+                    row[column] = change_value(row[column])
+
+
+class _Workbooks:
+    """Keep what pandas reads of each workbook, and give it with some changes."""
+
+    def __init__(self):
+        self.target = ""
+        self._books: dict[tuple, object] = {}
+        self._cells: dict[tuple[str, str], list[list]] = {}
+        # The sheets of the target that the script read.
+        self.read: set[str] = set()
+        self.change: _Change | None = None
+
+    def get_cells(self, sheet: str) -> list[list]:
+        return self._cells[self.target, sheet]
+
+    def install(self) -> None:
+        """Put this between pandas and the library that reads the file."""
+        from pandas import ExcelFile
+
+        for reader in set(ExcelFile._engines.values()):
+            self._wrap(reader)
+
+    def _wrap(self, reader: type) -> None:
+        load, get_data = reader.load_workbook, reader.get_sheet_data
+
+        def load_workbook(this, handle, *args, **kwargs):
+            name = getattr(handle, "name", None)
+            this.xltidy_path = path = _resolve(name) if name else self.target
+            key = reader, path, repr((args, kwargs))
+            if key not in self._books:
+                # Its own handle, because pandas closes the other one.
+                source = open(path, "rb") if name else handle  # noqa: SIM115
+                book = load(this, source, *args, **kwargs)
+                for close in ("close", "release_resources"):
+                    if hasattr(book, close):
+                        with contextlib.suppress(AttributeError):
+                            setattr(book, close, lambda: None)
+                if not name:
+                    return book
+                self._books[key] = book
+            return self._books[key]
+
+        def get_sheet_data(this, sheet, *args, **kwargs):
+            name = getattr(sheet, "title", None) or sheet.name
+            path = getattr(this, "xltidy_path", self.target)
+            if (path, name) not in self._cells:
+                self._cells[path, name] = get_data(this, sheet)
+            cells = self._cells[path, name]
+            is_target = path == self.target
+            if is_target:
+                self.read.add(name)
+            # pandas can write in these lists.
+            cells = [list(row) for row in cells]
+            if is_target and self.change and self.change.sheet == name:
+                self.change.apply(cells)
+            return cells
+
+        reader.load_workbook, reader.get_sheet_data = load_workbook, get_sheet_data
+
+
+def _resolve(path: object) -> str:
+    return os.path.realpath(os.fspath(path)) if not isinstance(path, int) else ""
+
+
+def change_value(value: object) -> object:
+    """Return another value of the same type, or the same one if it is empty."""
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int | float):
+        return value * 1.37 + 11
+    if isinstance(value, str):
+        return "x" + value if value.strip() else value
+    if isinstance(value, date | datetime):
+        return value + timedelta(days=400)
+    if isinstance(value, time):
+        return value.replace(hour=(value.hour + 5) % 24)
+    return value
+
+
+class _Script:
+    def __init__(self, path: Path, workbooks: _Workbooks):
+        self._path = path
+        self._workbooks = workbooks
+        self.runs = 0
+        sys.path.insert(0, str(path.parent))
+        spec = importlib.util.spec_from_file_location("transform_script", path)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        self._transform = getattr(module, FUNCTION, None)
+        if not callable(self._transform):
+            raise TypeError(
+                f"It needs a function {FUNCTION}(path) that returns a table."
+            )
+
+    def run(self, file: str):
+        """Return the table that the script makes, with its index as columns."""
+        import pandas as pd
+
+        self.runs += 1
+        self._workbooks.target = _resolve(file)
+        table = self._transform(file)
+        if not isinstance(table, pd.DataFrame):
+            kind = type(table).__name__
+            raise TypeError(f"{FUNCTION} returned {kind}, and not a pandas DataFrame.")
+        if not isinstance(table.index, pd.RangeIndex):
+            table = table.reset_index(allow_duplicates=True, names=_name_index(table))
+        return table
+
+    def describe(self, error: BaseException) -> dict:
+        """Return what happened, and the last line of the script that was running."""
+        frames = traceback.extract_tb(error.__traceback__)
+        own = [f for f in frames if _resolve(f.filename) == _resolve(self._path)]
+        return _describe(error, own[-1].lineno if own else None)
+
+
+def _name_index(table) -> list[str]:
+    return [
+        str(n) if n is not None else f"index {i}"
+        for i, n in enumerate(table.index.names)
+    ]
+
+
+def _describe(error: BaseException, line: int | None) -> dict:
+    if isinstance(error, SyntaxError):
+        line = error.lineno
+    text = (
+        str(error.args[0]) if isinstance(error, KeyError) and error.args else str(error)
+    )
+    return {
+        "type": type(error).__name__,
+        "message": text[:_MAX_MESSAGE],
+        "line": line,
+    }
+
+
+def _find_differences(table, other) -> list[str]:
+    """Return the columns that are not the same, or `*` if all of it can be other."""
+    names = [str(name) for name in table.columns]
+    if names != [str(name) for name in other.columns] or len(table) != len(other):
+        return [_WHOLE]
+    different = []
+    for position, name in enumerate(names):
+        some = table.iloc[:, position].reset_index(drop=True)
+        others = other.iloc[:, position].reset_index(drop=True)
+        if not some.equals(others) and not _have_same_values(some, others):
+            different.append(name)
+    return different
+
+
+def _have_same_values(some, others) -> bool:
+    """Compare one by one, because a column can change its type and not its values."""
+    return all(
+        (a is b) or (a == b) is True or bool(a == b) or (a != a and b != b)
+        for a, b in zip(some.astype(object), others.astype(object), strict=True)
+    )
+
+
+def _examine(
+    script: _Script, workbooks: _Workbooks, file: str, first_rows: dict
+) -> dict:
+    """Return the table that the script makes of a file, and what it uses to make it."""
+    workbooks.read.clear()
+    table = script.run(file)
+    answer: dict = {
+        "columns": [str(name) for name in table.columns],
+        "rows": len(table),
+        "is_repeatable": not _find_differences(table, script.run(file)),
+        "sheets": {},
+    }
+    if not answer["is_repeatable"]:
+        return answer
+
+    def find_effect(*change, **options) -> list[str]:
+        workbooks.change = _Change(*change, **options)
+        try:
+            return _find_differences(table, script.run(file))
+        except (Exception, SystemExit):
+            # It cannot work without that data, so it uses it.
+            return [_WHOLE]
+        finally:
+            workbooks.change = None
+
+    for sheet in sorted(workbooks.read):
+        first = first_rows.get(sheet)
+        if first is None:
+            answer["sheets"][sheet] = None
+            continue
+        cells = workbooks.get_cells(sheet)
+        data = range(first - 1, len(cells))
+        used = _find_used(sheet, cells, data, find_effect)
+        start = _count_unused_rows(sheet, cells, data, find_effect)
+        end = _count_unused_rows(sheet, cells, data[::-1], find_effect)
+        answer["sheets"][sheet] = {
+            "columns": {str(column + 1): names for column, names in used.items()},
+            "unused_first_rows": start,
+            "unused_last_rows": end,
+            "header_as_data": _count_header_as_data(
+                sheet, cells, first - 1, find_effect
+            ),
+        }
+    return answer
+
+
+def _find_used(
+    sheet: str, cells: list[list], data: range, find_effect: _FindEffect
+) -> dict[int, list[str]]:
+    """Return the columns that change the table, and what they change of it."""
+    width = max(map(len, cells), default=0)
+    filled = [
+        c
+        for c in range(width)
+        if any(c < len(cells[r]) and cells[r][c] not in ("", None) for r in data)
+    ]
+    used = {}
+
+    def divide(columns: list[int]) -> None:
+        effect = find_effect(sheet, data, columns)
+        if not effect:
+            return
+        if len(columns) == 1:
+            used[columns[0]] = effect
+            return
+        middle = len(columns) // 2
+        divide(columns[:middle])
+        divide(columns[middle:])
+
+    for start in range(0, len(filled), _GROUP):
+        divide(filled[start : start + _GROUP])
+    return used
+
+
+def _count_unused_rows(
+    sheet: str, cells: list[list], rows: range, find_effect: _FindEffect
+) -> int:
+    """Count the rows with figures, at one end of the data, that are not used."""
+    return sum(
+        not find_effect(sheet, [row], only_figures=True)
+        for row in rows[:_EDGE]
+        if sum(map(_is_figure, cells[row])) > 1
+    )
+
+
+def _count_header_as_data(
+    sheet: str, cells: list[list], first: int, find_effect: _FindEffect
+) -> int:
+    """Count the rows above the data, such as the names, that are rows of the table."""
+    effects = [
+        find_effect(sheet, [row])
+        for row in range(max(0, first - 3), first)
+        if any(value not in ("", None) for value in cells[row])
+    ]
+    # With other names, a script that looks for them stops or gives other columns.
+    return sum(bool(effect) and effect != [_WHOLE] for effect in effects)
+
+
+def _is_figure(value: object) -> bool:
+    return (
+        isinstance(value, int | float)
+        and not isinstance(value, bool)
+        and value == value
+    )
+
+
+def examine(request: dict) -> dict:
+    """Run the script with both files, and return what it uses of each one."""
+    workbooks = _Workbooks()
+    try:
+        workbooks.install()
+    except ImportError as error:
+        return {"problem": _describe(error, None)}
+    answer: dict = {}
+    script = None
+    try:
+        script = _Script(Path(request["script"]), workbooks)
+        file, first_rows = request["before"]
+        answer["before"] = _examine(script, workbooks, file, first_rows)
+    except (Exception, SystemExit) as error:
+        found = script.describe(error) if script else _describe_load(error, request)
+        return {"problem": found}
+    try:
+        file, first_rows = request["after"]
+        answer["after"] = _examine(script, workbooks, file, first_rows)
+    except (Exception, SystemExit) as error:
+        answer["error"] = script.describe(error)
+    answer["runs"] = script.runs
+    return answer
+
+
+def _describe_load(error: BaseException, request: dict) -> dict:
+    path = _resolve(request["script"])
+    frames = traceback.extract_tb(error.__traceback__)
+    own = [frame.lineno for frame in frames if _resolve(frame.filename) == path]
+    return _describe(error, own[-1] if own else None)
+
+
+def main() -> None:
+    # Keep the real output, and send what the script prints to standard error.
+    output = os.fdopen(os.dup(1), "wb")
+    os.dup2(2, 1)
+    answer = examine(json.load(sys.stdin.buffer))
+    output.write(json.dumps(answer).encode())
+    output.flush()
