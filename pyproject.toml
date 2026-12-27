@@ -1,7 +1,7 @@
 [project]
 name = "xltidy"
 version = "0.0.0"
-description = "Helps an AI agent turn hard-to-read Excel files into tidy tables"
+description = "Finds what changed in the Excel files that your scripts read"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
@@ -34,5 +34,3 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["docker: needs Docker running. Use `pytest -m docker` to run these."]
-addopts = "-m 'not docker'"

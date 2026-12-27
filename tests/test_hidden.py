@@ -4,7 +4,7 @@ from xltidy.book import Visibility
 from xltidy.hidden import find_hidden
 from xltidy.inspection import render, summarize
 
-from .test_coverage_check import make_sheet
+from .sheets import make_sheet
 from .test_inspection import make_book
 
 YEARS = [

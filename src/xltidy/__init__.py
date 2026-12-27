@@ -1,1 +1,1 @@
-"""Turn hard-to-read Excel files into tidy tables."""
+"""Find what changed in the Excel files that your scripts read."""

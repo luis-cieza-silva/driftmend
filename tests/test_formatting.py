@@ -10,7 +10,6 @@ import xlwt
 from xltidy._shared import find_divisor
 from xltidy.book import Range
 from xltidy.inspection import summarize
-from xltidy.recipe import RecipeBook
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
@@ -252,6 +251,5 @@ def test_a_merged_range_is_hidden_only_if_all_of_it_is(write, merged, hidden, sh
         assert sheet.is_hidden(sheet.cells[1, 2]) is not shown
         warned = {c for w in book.warnings if "hidden" in w.message for c in w.cells}
         assert ("B1" in warned) is not shown
-        assert (RecipeBook(book).sheets[0].cell(1, "B") is not None) is shown
         sample = summarize(book)["sheets"][0]["sample"]["cells"]
         assert ("B1" in [cell["cell"] for cell in sample]) is shown

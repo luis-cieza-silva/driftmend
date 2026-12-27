@@ -3,13 +3,11 @@ import xlsxwriter
 from typer.testing import CliRunner
 
 from xltidy.book import Book, CellType
-from xltidy.checks import run_checks
 from xltidy.cli import app
 from xltidy.detect import FileType
 from xltidy.fillers import filler_warnings
-from xltidy.recipe import Result, Table, Value
 
-from .test_coverage_check import make_sheet
+from .sheets import make_sheet
 from .test_human import draw_cells
 
 
@@ -87,17 +85,6 @@ def test_it_can_repeat_in_different_sheets():
     ]
 
 
-def test_check_warns_if_it_is_in_a_table():
-    book = make_book(make_sheet([[-999.9, -999.9, -999.9, 4]]))
-    row = {"a": Value(-999.9, "Data!A1"), "b": Value(4, "Data!D1")}
-
-    checked = run_checks(book, Result([Table("t", [row])]))
-
-    [finding] = checked.fillers.warnings.values()
-    assert finding.examples == ["Table 't', row 1, column 'a': -999.9"]
-    assert "Table 't', row 1, column 'a': -999.9" in checked.render()
-
-
 def test_people_see_it_without_rounding():
     lines = draw_cells([[-999999.999, -999998.999]])
 
@@ -115,22 +102,3 @@ def test_inspect_warns(tmp_path, options):
     output = CliRunner().invoke(app, ["inspect", str(path), *options]).output
 
     assert "The number -999999.999 repeats" in output
-
-
-def test_a_recipe_can_leave_it_empty():
-    filler = -999999.999
-    book = make_book(make_sheet([[filler, filler, filler * 2, 4, -99]]))
-
-    def check(origin):
-        row = {"a": Value(None, origin), "b": Value(4, "Data!D1")}
-        return run_checks(book, Result([Table("t", [row])]))
-
-    for origin in ("Data!A1", "Data!C1"):
-        checked = check(origin)
-        assert checked.origins.passed
-        assert "may stand for missing data" in checked.origins.render()
-        assert not checked.fillers.warnings
-    # A figure cannot be lost, nor a number of nines that appears only once.
-    assert not check("Data!D1").origins.passed
-    assert not check("Data!E1").origins.passed
-    assert not check(["Data!A1", "Data!D1"]).origins.passed

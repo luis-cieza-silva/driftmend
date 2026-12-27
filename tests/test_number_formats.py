@@ -4,10 +4,8 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy._shared import find_hidden_kinds, find_smallest_shown
-from xltidy.checks import run_checks
+from xltidy._shared import find_hidden_kinds, find_smallest_shown, is_invisible
 from xltidy.inspection import render, show_cells
-from xltidy.recipe import RecipeBook, Result, Table, Value
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
@@ -118,7 +116,7 @@ def test_values_that_a_format_hides(tmp_path):
         assert hidden.cells == ("A1", "A2", "A5")
         assert "zeros as empty cells" in zeros.message
         assert zeros.cells == ("A4",)
-        marked = [cell.is_invisible for cell in RecipeBook(book).sheets[0].cells]
+        marked = [is_invisible(cell) for cell in book.sheets[0].cells.values()]
         assert marked == [True, True, False, False, True, False, False]
         assert "A1 5 [invisible" in render(show_cells(book, None, None))
 
@@ -149,20 +147,6 @@ def test_a_sheet_that_hides_its_zeros(tmp_path):
         assert zeros.cells == ("A1", "A3")
         # Excel shows the "-" of the last one.
         # Zeros are common, so they are not marked one by one.
-        assert not any(cell.is_invisible for cell in RecipeBook(book).sheets[0].cells)
+        assert not any(map(is_invisible, book.sheets[0].cells.values()))
     for book in write(tmp_path, cells):
         assert book.warnings == []
-
-
-def test_check_warns_if_it_is_in_a_table(tmp_path):
-    for book in write(tmp_path, [(5, ";;;"), (0, "0;-0;;@"), (0.2, "#,###")]):
-        rows = [
-            {"n": Value(5, "Data!A1")},
-            {"n": Value(0, "Data!A2")},
-            {"n": Value(0.2, "Data!A3")},
-        ]
-
-        report = run_checks(book, Result([Table("t", rows)])).report
-
-        [finding] = [f for m, f in report.warnings.items() if "may not show" in m]
-        assert finding.examples == ["'Data', A1: 5", "'Data', A3: 0.2"]

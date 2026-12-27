@@ -1,14 +1,13 @@
 import json
 import re
 import shlex
+import shutil
 
 import pytest
 from openpyxl import Workbook
 from typer.testing import CliRunner
 
 from xltidy.cli import app
-
-from .test_program import RECIPE
 
 runner = CliRunner()
 
@@ -24,29 +23,22 @@ def test_help_describes_the_program():
     result = runner.invoke(app, ["--help"])
 
     assert result.exit_code == 0
-    assert "tidy tables" in result.output
+    assert "what changed in the Excel files" in result.output
 
 
-def test_help_lists_inspect():
-    result = runner.invoke(app, ["--help"])
+def test_help_lists_the_commands():
+    text = read_help()
 
-    assert "inspect" in result.output
-
-
-@pytest.mark.parametrize("command", ["check", "convert"])
-def test_help_explains_what_a_recipe_is(command):
-    text = read_help(command)
-
-    assert "A recipe is a Python file" in text
-    assert f"xltidy {command} report.xlsx --recipe recipe.py" in text
+    assert "inspect" in text
+    assert "compare" in text
 
 
-@pytest.mark.parametrize("command", [None, "inspect", "check", "convert"])
+@pytest.mark.parametrize("command", [None, "inspect", "compare"])
 def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, command):
     monkeypatch.chdir(tmp_path)
-    # Without Docker, that example fails later, not because of how it is written.
-    monkeypatch.setenv("PATH", "")
-    (tmp_path / "recipe.py").write_text(RECIPE)
+    (tmp_path / "reports").mkdir()
+    for name in ("2023.xlsx", "2024.xlsx", "reports/2023.xlsx", "reports/2024.xlsx"):
+        shutil.copy(xlsx_file, tmp_path / name)
     text = read_help(command) if command else read_help()
     title = "Examples:" if command else "How to use it:"
     lines = text.partition(title)[2].splitlines()

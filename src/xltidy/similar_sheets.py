@@ -86,7 +86,7 @@ def find_similar(sheets: Iterable[Sheet]) -> dict[str, Sheet]:
     The others must be read whole. A sheet is one of them if it has its own layout, or
     if reading it whole saves more in the next ones.
     """
-    # A recipe reads the visible sheets, so a hidden one is compared with them.
+    # A script usually reads the visible sheets, so a hidden one is compared with them.
     contents = {
         sheet.name: (sheet, _Contents(sheet))
         for sheet in sorted(sheets, key=lambda s: s.visibility != Visibility.VISIBLE)

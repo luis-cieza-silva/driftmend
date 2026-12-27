@@ -53,12 +53,6 @@ def find_divisor(number_format: str) -> int:
 
 
 @cache
-def is_percent_format(number_format: str) -> bool:
-    """Tell whether Excel multiplies the number by 100 before showing it."""
-    return "%" in _LITERAL.sub("", number_format).split(";")[0]
-
-
-@cache
 def find_hidden_kinds(number_format: str) -> frozenset[str]:
     """Return what a number format does not show: positive, negative, zero or text.
 
@@ -187,7 +181,7 @@ def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
         BookWarning(
             f"Excel shows these numbers divided by {divisor:,}. The values here are "
             'not divided, so a unit such as "thousands" in the title does not apply '
-            "to them. Recipes should give these values, with their own unit.",
+            "to them.",
             sheet.name,
             tuple(coordinates),
         )

@@ -1,6 +1,5 @@
-"""Decide whether a date is written in one or several texts."""
+"""Find the dates and the periods that a text says."""
 
-import calendar
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -38,9 +37,6 @@ _DAY_NEAR_MONTH = re.compile(
 )
 _SHORT_YEAR = re.compile(rf"{_MONTH}[\s.'’/-]*([0-9]{{2}})(?!\d)")
 _YEAR = re.compile(r"(?<!\d)([12][0-9]{3})(?!\d)")
-_FULL_DATE = re.compile(
-    r"(?<!\d)([0-9]{1,4})([-/.])([0-9]{1,2})\2([0-9]{4}|[0-9]{1,2})(?!\d)"
-)
 # 2024-05, 202405 and 2024-05-31, inside of a longer text. Then 05-2024.
 _NUMBERED_MONTH = re.compile(
     r"(?<!\d)((?:19|20)[0-9]{2})[-/. ]?(0[1-9]|1[0-2])(?:[0-3][0-9])?(?!\d)"
@@ -60,13 +56,6 @@ _YEAR_MONTH = re.compile(r"([12][0-9]{3})[-/.]([0-9]{1,2})")
 _MONTH_YEAR = re.compile(r"([0-9]{1,2})[-/.]([12][0-9]{3})")
 
 
-@dataclass(frozen=True, slots=True)
-class DateReading:
-    # "day" or "month" if the text starts with one of them, as in 03/04/2024.
-    first: str | None = None
-    is_ambiguous: bool = False
-
-
 @dataclass(slots=True)
 class _Parts:
     years: set[int] = field(default_factory=set)
@@ -74,42 +63,6 @@ class _Parts:
     days: set[int] = field(default_factory=set)
     # A text that is only a small number: a month or a day.
     alone: int | None = None
-
-
-def find_date(value: date, contents: list) -> DateReading | None:
-    """Return how the texts say that date, or None if they do not."""
-    if len(contents) == 1 and isinstance(contents[0], str):
-        text = contents[0]
-        full_dates = _FULL_DATE.findall(text)
-        if full_dates:
-            return _find_full_date(value, full_dates)
-    parts = [_find_parts(content) for content in contents]
-    return DateReading() if _add_up(value, parts) else None
-
-
-def _find_full_date(value: date, found: list[tuple]) -> DateReading | None:
-    best = None
-    for first, _, second, last in found:
-        if len(first) == 4:
-            if (int(first), int(second), int(last)) == (
-                value.year,
-                value.month,
-                value.day,
-            ):
-                return DateReading()
-            continue
-        years = {int(last)} if len(last) == 4 else {1900 + int(last), 2000 + int(last)}
-        if len(first) > 2 or value.year not in years:
-            continue
-        a, b = int(first), int(second)
-        is_ambiguous = a <= 12 and b <= 12 and a != b
-        if (value.day, value.month) == (a, b):
-            best = DateReading("day" if a != b else None, is_ambiguous)
-        elif (value.month, value.day) == (a, b):
-            best = DateReading("month", is_ambiguous)
-        if best and not is_ambiguous:
-            return best
-    return best
 
 
 def _find_parts(content: object) -> _Parts:
@@ -135,39 +88,6 @@ def _find_parts(content: object) -> _Parts:
             parts.years |= {1900 + int(match[2]), 2000 + int(match[2])}
             parts.days.discard(int(match[2]))
     return parts
-
-
-def _add_up(value: date, parts: list[_Parts]) -> bool:
-    """Tell whether the parts give the date, and every part is needed."""
-    months = set().union(*(p.months for p in parts))
-    days = set().union(*(p.days for p in parts))
-    alone = [p.alone for p in parts if p.alone is not None]
-    if not any(value.year in p.years for p in parts):
-        return False
-    has_month = bool(months or alone)
-    if months and value.month not in months:
-        return False
-    if not months and alone:
-        if value.month not in alone:
-            return False
-        alone.remove(value.month)
-    if days or alone:
-        if value.day not in days and value.day not in alone:
-            return False
-    elif has_month:
-        # Without a day, only the first and the last one are not invented.
-        last = calendar.monthrange(value.year, value.month)[1]
-        if value.day not in (1, last):
-            return False
-    elif (value.month, value.day) not in ((1, 1), (12, 31)):
-        return False
-    return all(
-        value.year in p.years
-        or value.month in p.months
-        or value.day in p.days
-        or p.alone in (value.month, value.day)
-        for p in parts
-    )
 
 
 def is_period(content: object) -> bool:
