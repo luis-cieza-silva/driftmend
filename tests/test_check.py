@@ -115,6 +115,43 @@ def test_another_report(check):
         assert check(code, make_rows(), after).verdict is not Verdict.NOT_AFFECTED
 
 
+@pytest.mark.parametrize(
+    ("name", "hint"),
+    [
+        ("Sales on credit", '"Sales on credit" (50%)'),
+        ("Slaes", '"Slaes" (80%)'),
+        ("Income", None),
+    ],
+)
+def test_the_most_alike_name_of_a_column_that_is_gone(check, name, hint):
+    """It is in another place, so the place does not say which one it is."""
+    after = [[row[0], row[2], row[1]] for row in make_rows(more=7)]
+    after[0] = ["Department", "Cost", name]
+
+    result = check(BY_NAME, make_rows(), after)
+
+    assert result.verdict is Verdict.AFFECTED
+    [finding] = [f for f in result.findings if '"Sales" is gone' in f.text]
+    # It is only a hint, so it is never clear.
+    assert not finding.is_clear
+    if hint:
+        assert f"The most alike new name is {hint}" in finding.text
+    else:
+        assert "alike" not in finding.text
+
+
+def test_another_year_is_not_a_hint(check):
+    code = BY_NAME.replace("Sales", "Sales 2019-20")
+    before = make_rows(["Department", "Sales 2019-20", "Cost"])
+    after = [[row[0], row[2], row[1]] for row in make_rows(more=7)]
+    after[0] = ["Department", "Cost", "Sales 2023-24"]
+
+    result = check(code, before, after)
+
+    assert result.verdict is Verdict.AFFECTED
+    assert not any("alike" in finding.text for finding in result.findings)
+
+
 def test_another_name_is_not_clear(check):
     header = ["Department of destination", "Sales", "Cost"]
 

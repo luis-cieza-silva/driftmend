@@ -10,6 +10,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 
@@ -21,6 +22,8 @@ from xltidy.form import Column, simplify, tell_names
 from xltidy.usage import Usage, read_usage
 
 TIMEOUT = 300
+# With fewer letters in common, a name is not worth a look.
+_ALIKE_NAME = 0.5
 _PROGRAM = "import xltidy._script as script\nscript.main()"
 _WHOLE = ["*"]
 _SIDES = "start", "end"
@@ -390,6 +393,10 @@ class _Columns:
             if same:
                 names = " and ".join(_quote(other) for other in same)
                 text = f"{text[:-1]}, and {names} has the same texts."
+            elif found := _find_most_alike(column, self._sheet.new):
+                other, likeness = found
+                text += f" The most alike new name is {_quote(other)} ({likeness:.0%})."
+                text += " Check if it is the same data."
             self._judge._add(Kind.GONE, text, lines)
             return
         self._review_pair(pair, lines)
@@ -607,6 +614,25 @@ def _find_limit(sheet: SheetChange) -> str | None:
         if not form.is_table or not form.has_header:
             return "it has no header to compare its columns."
     return None
+
+
+def _find_most_alike(
+    column: Column, others: list[Column]
+) -> tuple[Column, float] | None:
+    """Return the column whose name has the most letters in common, and how much.
+
+    It is only a hint of where to look: "Sales" and "Taxes" are alike too. If the same
+    name is there with another year, nothing is said, because it can be another column.
+    """
+    name = simplify(shorten_school_years(column.name))
+    if any(simplify(shorten_school_years(other.name)) == name for other in others):
+        return None
+    likeness = [
+        SequenceMatcher(None, column.key, other.key, autojunk=False).ratio()
+        for other in others
+    ]
+    best = max(likeness, default=0)
+    return (others[likeness.index(best)], best) if best >= _ALIKE_NAME else None
 
 
 def _has_other_school_year(pair: Pair) -> bool:
