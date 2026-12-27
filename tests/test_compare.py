@@ -190,6 +190,38 @@ def test_the_years_say_which_column_is_new(tmp_path, after, new, moved):
     assert (len(comparison.groups) == 2) == sheet.moves_columns
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("Año fiscal ", "Año fiscal[space]"),
+        (" Año fiscal", "[space]Año fiscal"),
+        ("Año   fiscal", "Año [2 spaces]fiscal"),
+        ("Año\u00a0fiscal", "Año[special space]fiscal"),
+        ("Año\u200b fiscal", "Año[special space] fiscal"),
+        ("Año\nfiscal", "Año[line break]fiscal"),
+        ("Año-fiscal", "Año-fiscal"),
+        ("Año_fiscal", "Año_fiscal"),
+        ("Ano fiscal", "Ano fiscal"),
+        # The mark of the "ñ" is saved apart from the letter.
+        ("An\u0303o fiscal", "An\u0303o fiscal"),
+    ],
+)
+def test_a_name_that_looks_the_same(tmp_path, name, shown):
+    comparison, change = compare_tables(
+        tmp_path,
+        make_table(["City", "Año fiscal", "Rate"]),
+        make_table(["City", name, "Rate"]),
+    )
+    [sheet] = change.sheets
+
+    assert [pair.after.written for pair in sheet.restyled] == [(name,)]
+    assert all(pair.is_sure for pair in sheet.pairs)
+    assert not sheet.moves_columns and not sheet.renamed
+    text = render(comparison)
+    assert f'"Año fiscal" is now "{shown}"' in text
+    assert ("they look the same" in text) == ("\u0303" in name)
+
+
 def test_only_the_capital_letters_change(tmp_path):
     comparison, change = compare_tables(
         tmp_path,

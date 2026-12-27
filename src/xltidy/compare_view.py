@@ -17,7 +17,7 @@ from xltidy.compare import (
     Shared,
     SheetChange,
 )
-from xltidy.form import Column, Form
+from xltidy.form import Column, Form, tell_names
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +323,7 @@ def _list_names(pairs: Sequence[Pair]) -> list[str]:
             lines.append(f'{letters}  "{was}" is now "{now}"{_tell_texts(run[0])}')
             continue
         for pair in run:
-            text = f'"{pair.before.name}" is now "{pair.after.name}"'
+            text = tell_names(pair.before, pair.after)
             lines.append(f"{pair.after.letter}  {text}{_tell_texts(pair)}")
     return lines
 

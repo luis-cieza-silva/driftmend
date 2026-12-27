@@ -5,6 +5,7 @@ script to read both, is where each column is and what it is called.
 """
 
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -27,7 +28,10 @@ from xltidy.book import CellType, Range, Sheet
 
 # Marks of a footnote at the end of a name: "[1]", "(2)", "1/" and "*".
 _FOOTNOTE = re.compile(r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\*+)\s*$")
-_NOT_A_WORD = re.compile(r"[^\w#%$€£+<>=]+")
+_NOT_A_WORD = re.compile(r"(?:[^\w#%$€£+<>=]|_)+")
+# A space that nobody sees: at the start, at the end, repeated, or of another kind.
+_LINE_BREAK = re.compile(r"\r\n?|\n")
+_HIDDEN_SPACE = re.compile(r"^ +| +$|(?<= ) +")
 # A row with this part of the usual figures of a row already has data.
 _ENOUGH_FIGURES = 0.5
 _ENOUGH_TEXTS = 0.6
@@ -38,6 +42,8 @@ class Column:
     index: int
     # From the top of the header to the bottom: ("Imports", "Amount").
     names: tuple[str, ...]
+    # The same with all their spaces and line breaks, as a script has to write them.
+    written: tuple[str, ...] = field(default=(), compare=False)
 
     @property
     def letter(self) -> str:
@@ -94,6 +100,37 @@ class Form:
     @property
     def has_header(self) -> bool:
         return any(column.names for column in self.columns)
+
+
+def tell_names(before: Column, after: Column) -> str:
+    """Say that a name is now another one, also if both look the same."""
+    was, now = (_show_name(column) for column in (before, after))
+    text = f'"{was}" is now "{now}"'
+    if unicodedata.normalize("NFKC", was) == unicodedata.normalize("NFKC", now):
+        text += " (they look the same, but some letters are saved in another way)"
+    return text
+
+
+def _show_name(column: Column) -> str:
+    """Return the name with a mark in each space that nobody sees."""
+    return " › ".join(map(_mark_spaces, column.written or column.names))
+
+
+def _mark_spaces(text: str) -> str:
+    text = _LINE_BREAK.sub("\n", text)
+    text = _HIDDEN_SPACE.sub(
+        lambda found: "[space]" if len(found[0]) == 1 else f"[{len(found[0])} spaces]",
+        text,
+    )
+    return "".join(map(_mark_character, text))
+
+
+def _mark_character(letter: str) -> str:
+    if letter == "\n":
+        return "[line break]"
+    # "Cf" are the characters without width.
+    is_hidden = letter.isspace() or unicodedata.category(letter) == "Cf"
+    return "[special space]" if is_hidden and letter != " " else letter
 
 
 def simplify(text: str) -> str:
@@ -178,7 +215,9 @@ def describe(sheet: Sheet) -> Form | None:
     # Without a name, only the labels on the left and the columns of figures are part of
     # the table. The others are a space, have a note or repeat the labels to print them.
     form.columns = [
-        Column(column, names.get(column, ()))
+        Column(
+            column, tuple(map(_as_text, names.get(column, ()))), names.get(column, ())
+        )
         for column in sorted(cells.columns)
         if names.get(column)
         or column in labels
@@ -338,7 +377,7 @@ def _find_label_columns(cells: _Cells, data: list[int]) -> set[int]:
 def _name_columns(
     cells: _Cells, header: list[int], labels: set[int]
 ) -> dict[int, tuple[str, ...]]:
-    """Return the names of each column, from the top to the bottom.
+    """Return the names of each column as they are written, from the top to the bottom.
 
     A name above several columns is often only in the first one, merged or not.
     """
@@ -352,7 +391,7 @@ def _name_columns(
             for line in header:
                 if row <= line <= last_row:
                     for covered in range(column, last + 1):
-                        lines[line][covered] = _as_text(value)
+                        lines[line][covered] = str(as_plain_date(value))
                         if block:
                             merged.add((line, covered))
     names = {}
@@ -377,7 +416,7 @@ def _name_columns(
             has_more = any(column in lines[below] for below in header[number + 1 :])
             if text is None and has_own and has_more:
                 text = open_names.get(row)
-            if text and (not found or found[-1] != text):
+            if text and (not found or _as_text(found[-1]) != _as_text(text)):
                 found.append(text)
         if found:
             names[column] = tuple(found)
