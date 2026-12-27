@@ -37,36 +37,20 @@ class HiddenBlock:
         return f"{self.where}, from {self.first}: {count}"
 
 
-def find_hidden(
-    sheet: Sheet, only: Iterable[Position] | None = None
-) -> list[HiddenBlock]:
-    """Return the hidden blocks with content, or with the content in `only`."""
-    return [block for block, _ in group_hidden(sheet, only)]
-
-
-def group_hidden(
-    sheet: Sheet,
-    only: Iterable[Position] | None = None,
-    table: set[Position] | None = None,
-) -> list[tuple[HiddenBlock, set[Position]]]:
-    """Return the hidden blocks, each with its cells.
-
-    With `table`, a block is only compared with the visible lines that have a number
-    in those cells.
-    """
+def find_hidden(sheet: Sheet) -> list[HiddenBlock]:
+    """Return the hidden blocks with content."""
     is_hidden_sheet = sheet.visibility is not Visibility.VISIBLE
-    if only is None:
-        only = (
-            position
-            for position, cell in sheet.cells.items()
-            if not is_blank(cell.value) or cell.type is CellType.NOT_CALCULATED
-        )
-    positions = {p for p in only if is_hidden_sheet or sheet.hides(*p)}
+    positions = {
+        position
+        for position, cell in sheet.cells.items()
+        if (is_hidden_sheet or sheet.hides(*position))
+        and (not is_blank(cell.value) or cell.type is CellType.NOT_CALCULATED)
+    }
     if not positions:
         return []
     if is_hidden_sheet:
         first = _name(*min(positions))
-        return [(HiddenBlock("the whole sheet", len(positions), first), positions)]
+        return [HiddenBlock("the whole sheet", len(positions), first)]
 
     # A cell in a hidden row and a hidden column counts only with the column.
     in_columns = {p for p in positions if p[1] in sheet.hidden_columns}
@@ -76,12 +60,6 @@ def group_hidden(
     by_row = _group(
         (column, row) for row, column in numbers if column not in sheet.hidden_columns
     )
-    if table is not None:
-        used = table.intersection(numbers)
-        lines = {column for _, column in used} | sheet.hidden_columns
-        by_column = {line: by_column[line] for line in lines & by_column.keys()}
-        lines = {row for row, _ in used} | sheet.hidden_rows
-        by_row = {line: by_row[line] for line in lines & by_row.keys()}
     return [
         *_find_blocks(
             _group(in_columns),
@@ -112,7 +90,7 @@ def _find_blocks(
     numbers: dict[int, set[int]],
     kind: str,
     name: Callable[[int], str],
-) -> list[tuple[HiddenBlock, set[Position]]]:
+) -> list[HiddenBlock]:
     """Group consecutive hidden lines, which are all rows or all columns."""
     blocks = []
     for first, last in join_consecutive(hidden):
@@ -130,10 +108,7 @@ def _find_blocks(
             where = f"{kind}s {name(first)}:{name(last)}"
         place, line = min(places)
         first_cell = _name(place, line) if kind == "column" else _name(line, place)
-        block = HiddenBlock(where, len(places), first_cell, continues)
-        if kind == "row":
-            places = [(row, column) for column, row in places]
-        blocks.append((block, set(places)))
+        blocks.append(HiddenBlock(where, len(places), first_cell, continues))
     return blocks
 
 

@@ -53,65 +53,23 @@ def find_divisor(number_format: str) -> int:
 
 
 @cache
-def find_hidden_kinds(number_format: str) -> frozenset[str]:
-    """Return what a number format does not show: positive, negative, zero or text.
+def _read_sections(number_format: str) -> list[str] | None:
+    """Return what can be seen of each section of a format, such as `0;-0;;@`.
 
-    A format has up to four sections, such as `0;-0;;@`, and an empty one shows
-    nothing. A format with conditions, such as `[<5]`, is not understood, and then
-    nothing is said about it.
+    They are for the positive numbers, the negative ones, the zeros and the texts. A
+    format with conditions, such as `[<5]`, is not understood, and gives None.
     """
     if _CONDITION.search(_QUOTED.sub("", number_format)):
-        return frozenset()
-    sections = [part.strip() for part in _simplify_format(number_format).split(";")]
-    positive = sections[0]
-    negative = sections[1] if len(sections) > 1 else positive
-    zero = sections[2] if len(sections) > 2 else positive
-    text = sections[3] if len(sections) > 3 else "@"
-    hidden = {
-        kind
-        for kind, section in [
-            ("positive", positive),
-            ("negative", negative),
-            ("zero", zero),
-            ("text", text),
-        ]
-        if not section
-    }
-    if not zero.strip(_OPTIONAL_DIGITS):
-        hidden.add("zero")
-    return frozenset(hidden)
+        return None
+    return [part.strip() for part in _simplify_format(number_format).split(";")]
 
 
-@cache
-def find_smallest_shown(number_format: str) -> tuple[float, float]:
-    """Return the smallest positive and negative numbers that a format shows.
-
-    `#,###` rounds 0.2 to zero, and then shows nothing, not even the sign of -0.2. The
-    numbers have no sign, and are 0 if the format always shows something.
-    """
-    if _CONDITION.search(_QUOTED.sub("", number_format)):
-        return 0, 0
-    sections = _simplify_format(number_format).split(";")
-
-    def find(section: str) -> float:
-        section = section.strip()
-        if not section or section.strip(_OPTIONAL_DIGITS):
-            return 0
-        commas = _SCALING_COMMAS.search(section)
-        return 0.5 * 1000 ** (len(commas[1]) if commas else 0)
-
-    return find(sections[0]), find(sections[1] if len(sections) > 1 else sections[0])
-
-
-@cache
 def has_text_for_zero(number_format: str) -> bool:
     """Tell whether a format has a section for zeros with a text, such as `0;-0;"-"`.
 
     Excel shows it even if the sheet hides its zeros.
     """
-    if _CONDITION.search(_QUOTED.sub("", number_format)):
-        return False
-    sections = _simplify_format(number_format).split(";")
+    sections = _read_sections(number_format) or []
     zero = sections[2] if len(sections) > 2 else ""
     return bool(zero.strip(_OPTIONAL_DIGITS)) and "0" not in zero
 
@@ -140,23 +98,31 @@ def _simplify_format(number_format: str) -> str:
 
 def find_format_problem(cell: Cell) -> str | None:
     """Tell if its number format hides the cell, as "value" or "zero"."""
+    sections = _read_sections(cell.number_format)
+    if sections is None:
+        return None
+    is_number = cell.type is CellType.NUMBER
     if cell.type is CellType.TEXT:
-        kind = "text"
-    elif cell.type is CellType.DATE:
-        kind = "positive"
-    elif cell.type is CellType.NUMBER:
-        kind = "zero" if cell.value == 0 else "positive"
-        if cell.value < 0:
-            kind = "negative"
+        # Without its own section, a text is always shown.
+        section = sections[3] if len(sections) > 3 else "@"
+    elif is_number or cell.type is CellType.DATE:
+        place = 0
+        if is_number and cell.value <= 0:
+            place = 1 if cell.value < 0 else 2
+        section = sections[place] if place < len(sections) else sections[0]
     else:
         return None
-    if kind in find_hidden_kinds(cell.number_format):
-        return "zero" if kind == "zero" else "value"
-    if cell.type is CellType.NUMBER and cell.value:
-        positive, negative = find_smallest_shown(cell.number_format)
-        if abs(cell.value) < (positive if cell.value > 0 else negative):
-            return "zero" if abs(cell.value) < _ALMOST_ZERO else "value"
-    return None
+    if section.strip(_OPTIONAL_DIGITS) or (section and not is_number):
+        return None
+    if is_number and cell.value == 0:
+        return "zero"
+    if section:
+        # `#,###` rounds 0.2 to zero, and then shows nothing, not even its sign.
+        commas = _SCALING_COMMAS.search(section)
+        if abs(cell.value) >= 0.5 * 1000 ** (len(commas[1]) if commas else 0):
+            return None
+        return "zero" if abs(cell.value) < _ALMOST_ZERO else "value"
+    return "value"
 
 
 def is_invisible(cell: Cell) -> bool:
