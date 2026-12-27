@@ -198,6 +198,23 @@ def test_the_period_in_a_name(check):
     assert check(BY_PLACE, before, after).verdict is Verdict.NOT_AFFECTED
 
 
+def test_two_columns_that_change_places(check):
+    """The script uses the same two columns, but each one has the name of the other."""
+    code = (
+        "import pandas as pd\n\n\n"
+        "def transform(path):\n"
+        "    df = pd.read_excel(path).iloc[:, [0, 1, 2]]\n"
+        '    return df.set_axis(["department", "sales", "cost"], axis=1)\n'
+    )
+    before = make_rows(["Department", "Sales", "Cost"])
+    after = make_rows(["Department", "Cost", "Sales"], more=7)
+
+    result = check(code, before, after)
+
+    assert result.verdict is Verdict.AFFECTED
+    assert result.findings[0].kind is Kind.TABLE
+
+
 def test_the_periods_that_move_to_other_columns(check):
     before = make_rows(["Department", "Sales 2022", "Sales 2023"])
     after = make_rows(["Department", "Sales 2023", "Sales 2024"], more=7)
