@@ -335,6 +335,21 @@ def test_another_report_is_not_a_list_of_changes(tmp_path):
     assert "It may be another report" in render(comparison)
 
 
+def test_a_report_with_fewer_periods_is_the_same_report(tmp_path):
+    def make(year, quarters):
+        top, below = [None], ["Industry"]
+        for number in range(quarters):
+            top += [f"{year - number // 4} Quarter {4 - number % 4}", None]
+            below += ["Rate", "Hours"]
+        return [[f"Survey of {year}"], top, *make_table(below)]
+
+    _, change = compare_tables(tmp_path, make(2023, 9), make(2024, 2))
+
+    [sheet] = change.sheets
+    assert not sheet.is_other_report
+    assert {"A", "B", "C"} <= {pair.after.letter for pair in sheet.pairs}
+
+
 def test_a_table_without_a_header_is_said(tmp_path):
     table = [["Lima", 11, 25], ["Cusco", 32, 47], ["Puno", 5, 61]]
     names = {"Names": make_table(["City", "Sales", "Costs"])}
@@ -433,6 +448,27 @@ def test_the_names_below_a_merged_title(tmp_path):
         "All homes › Owned › Amount",
         "Rate",
     ]
+
+
+def test_a_line_of_the_title_in_another_column(tmp_path):
+    """It is a title because another title comes after it."""
+    lines = [["Spending of 2023"], [None, None, "by State"], ["(In soles)"]]
+    path = save(tmp_path / "a.xlsx", [*lines, *make_table(["City", "Sales", "Costs"])])
+
+    form = describe(read_book(path).sheets[0])
+
+    assert form.titles == ["Spending of 2023", "by State", "(In soles)"]
+    assert [column.name for column in form.columns] == ["City", "Sales", "Costs"]
+
+
+def test_a_group_of_columns_alone_in_its_row_is_not_a_title(tmp_path):
+    lines = [["Spending of 2023"], [None, "Amounts"]]
+    path = save(tmp_path / "a.xlsx", [*lines, *make_table(["City", "Sales", "Costs"])])
+
+    form = describe(read_book(path).sheets[0])
+
+    assert form.titles == ["Spending of 2023"]
+    assert form.columns[1].name == "Amounts › Sales"
 
 
 # The order

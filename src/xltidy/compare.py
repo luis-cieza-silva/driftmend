@@ -457,7 +457,8 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
             gone.remove(column)
             new.remove(found)
     pairs += _pair_by_texts(before, after, gone, new)
-    total = max(len(before.columns), len(after.columns))
+    # One of them can have more columns, such as the periods of before.
+    total = min(len(before.columns), len(after.columns))
     if len(pairs) < total * _SAME_REPORT:
         change.is_other_report = True
         return change

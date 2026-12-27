@@ -269,12 +269,14 @@ def _divide(
     cells: _Cells, above: list[int], first_data: int
 ) -> tuple[list[int], list[int]]:
     """Divide the rows above the data in titles and header."""
-    titles = []
-    for row in above:
-        if not _is_title(cells, row):
+    count = 0
+    for number, row in enumerate(above, start=1):
+        if _is_title(cells, row):
+            count = number
+        # A text alone in another column is a title only if another title comes next.
+        elif not count or len(cells.rows[row]) > 1:
             break
-        titles.append(row)
-    header = above[len(titles) :]
+    titles, header = above[:count], above[count:]
     # The name of the first group of rows is not a line of the header.
     first = min(cells.columns)
     while len(header) > 1 and set(cells.rows[header[-1]]) == {first}:
