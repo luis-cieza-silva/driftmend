@@ -426,14 +426,9 @@ def _pair_sheets(
 
 
 def _score(a: Form, b: Form) -> float:
-    columns = count_shared((c.key for c in a.columns), (c.key for c in b.columns))
-    rows = count_shared(a.row_labels, b.row_labels)
-    title = count_shared(
-        *(" ".join(map(simplify, form.titles)).split() for form in (a, b))
-    )
+    """Tell how many texts are in both sheets, wherever they are."""
     has_same_name = simplify(a.sheet) == simplify(b.sheet)
-    # The sheets of a book can have the same columns, and then the rows say which is it.
-    return columns * 0.4 + rows * 0.3 + title * 0.15 + has_same_name * 0.15
+    return count_shared(a.words, b.words) * 0.85 + has_same_name * 0.15
 
 
 def compare_forms(before: Form, after: Form) -> SheetChange:
@@ -457,7 +452,8 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
             gone.remove(column)
             new.remove(found)
     pairs += _pair_by_texts(before, after, gone, new)
-    total = max(len(before.columns), len(after.columns))
+    # One of them can have more columns, such as the periods of before.
+    total = min(len(before.columns), len(after.columns))
     if len(pairs) < total * _SAME_REPORT:
         change.is_other_report = True
         return change

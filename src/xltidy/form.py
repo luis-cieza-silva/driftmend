@@ -81,6 +81,8 @@ class Form:
     row_labels: dict[str, str] = field(default_factory=dict)
     # The different texts, simplified, of each column that has mostly texts, by index.
     texts: dict[int, frozenset[str]] = field(default_factory=dict)
+    # All the texts of the sheet, simplified, to find it again in another file.
+    words: frozenset[str] = frozenset()
     # There is another table below, with its own header, that is not described.
     has_more_tables: bool = False
 
@@ -189,6 +191,8 @@ def describe(sheet: Sheet) -> Form | None:
         if column in labels and isinstance(text, str) and simplify(text)
     }
     form.texts = _find_texts(cells, data)
+    values = (value for row in cells.rows.values() for value in row.values())
+    form.words = frozenset(simplify(v) for v in values if isinstance(v, str)) - {""}
     form.has_more_tables = any(_is_header(cells, row, labels, form) for row in data)
     header_texts = [name for column in form.columns for name in column.names]
     for text in [*form.titles, *header_texts]:
@@ -269,12 +273,14 @@ def _divide(
     cells: _Cells, above: list[int], first_data: int
 ) -> tuple[list[int], list[int]]:
     """Divide the rows above the data in titles and header."""
-    titles = []
-    for row in above:
-        if not _is_title(cells, row):
+    count = 0
+    for number, row in enumerate(above, start=1):
+        if _is_title(cells, row):
+            count = number
+        # A text alone in another column is a title only if another title comes next.
+        elif not count or len(cells.rows[row]) > 1:
             break
-        titles.append(row)
-    header = above[len(titles) :]
+    titles, header = above[:count], above[count:]
     # The name of the first group of rows is not a line of the header.
     first = min(cells.columns)
     while len(header) > 1 and set(cells.rows[header[-1]]) == {first}:
