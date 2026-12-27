@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 
-from xltidy._dates import shorten_school_years
+from xltidy._dates import hide_years, shorten_school_years
 from xltidy._local import run_locally
 from xltidy._process import RunError, clean
 from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
@@ -445,15 +445,17 @@ class _Columns:
         years between both files, the ones that moved are not in both either. Then the
         other columns tell it: there, they are of other periods too.
         """
-        lines = range(min(len(pair.before.names), len(pair.after.names)))
-        changed = [n for n in lines if pair.before.names[n] != pair.after.names[n]]
         others = [c for c in self._sheet.before.columns if c.key == pair.before.key]
-        if any(
-            len(c.names) > n and c.names[n] != pair.before.names[n]
-            for c in others
-            for n in changed
+        for n, (name, new) in enumerate(
+            zip(pair.before.names, pair.after.names, strict=False)
         ):
-            return True
+            siblings = {c.names[n] for c in others if len(c.names) > n} - {name}
+            if hide_years(name) == hide_years(new):
+                # April of 2023 and April of 2024: it only matters if the same month
+                # of several years is there.
+                siblings = {s for s in siblings if hide_years(s) == hide_years(name)}
+            if name != new and siblings:
+                return True
         names = [
             {column.exact_key for column in form.columns}
             for form in (self._sheet.before, self._sheet.after)

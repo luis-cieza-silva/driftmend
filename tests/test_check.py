@@ -187,6 +187,18 @@ def test_the_periods_that_move_to_other_columns(check):
     assert result.findings[0].kind is Kind.PERIOD
 
 
+def test_the_months_of_another_year(check):
+    """Each year has its months: April is always the same column."""
+
+    def make_months(year, more=0):
+        names = [f"Sales {year}-{month:02}-01" for month in (4, 8, 12)]
+        return make_rows(["Department", *names], more=more)
+
+    result = check(BY_PLACE, make_months(2023), make_months(2024, more=7))
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+
+
 def test_a_date_that_it_uses(check):
     header = ["Department", "Day", "Sales"]
     before, after = (
