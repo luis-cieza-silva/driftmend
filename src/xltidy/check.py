@@ -17,7 +17,7 @@ from xltidy._dates import hide_years, shorten_school_years
 from xltidy._local import run_locally
 from xltidy._process import RunError, clean
 from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
-from xltidy.form import Column, simplify
+from xltidy.form import Column, simplify, tell_names
 from xltidy.usage import Usage, read_usage
 
 TIMEOUT = 300
@@ -377,6 +377,7 @@ class _Columns:
             return
         found = self._find_same_name(column)
         if found:
+            self._review_writing(column, found)
             self._expect(column, found)
             return
         lines = self._find_lines(column)
@@ -413,12 +414,23 @@ class _Columns:
         elif pair.doubt and self._read is not None and self._knows(pair):
             self._judge.harmless.append(f"{text}: the script has both names.")
         elif pair.doubt:
+            text = tell_names(pair.before, pair.after)
             text += f"{_tell_texts(pair)}. Check that it is the same data."
             self._judge._add(Kind.NAME, text, lines, is_sure=is_broken)
-        elif pair.before.names != pair.after.names and is_broken:
-            text += f"{_tell_texts(pair)}."
+        elif pair.before.written != pair.after.written and is_broken:
+            text = f"{tell_names(pair.before, pair.after)}{_tell_texts(pair)}."
             self._judge._add(Kind.NAME, text, lines, is_clear=True)
         self._expect(pair.before, pair.after)
+
+    def _review_writing(self, column: Column, found: Column) -> None:
+        """Say that the same name has other capital letters, accents or spaces.
+
+        If the script still works, it does not matter.
+        """
+        if self._read is None and column.written != found.written:
+            lines = self._usage.find_name(column)
+            text = f"{tell_names(column, found)}."
+            self._judge._add(Kind.NAME, text, lines, is_clear=True)
 
     def _expect(self, before: Column, after: Column) -> None:
         self._expected[before.index] = after.index
@@ -497,14 +509,17 @@ class _Columns:
         """Look for the other names that can have made the script stop."""
         for index, column in self._columns.items():
             lines = self._usage.find_name(column)
-            if index in self._used or not lines or self._find_same_name(column):
+            if index in self._used or not lines:
+                continue
+            if found := self._find_same_name(column):
+                self._review_writing(column, found)
                 continue
             pair = self._pairs.get(index)
             if pair is None:
                 text = f"{_quote(column)} is gone. The table does not depend on it."
                 self._judge._add(Kind.GONE, text, lines)
-            elif pair.before.names != pair.after.names:
-                text = f"{_quote(column)} is now {_quote(pair.after)}."
+            elif column.written != pair.after.written:
+                text = f"{tell_names(column, pair.after)}."
                 self._judge._add(Kind.NAME, text, lines, is_clear=pair.is_sure)
 
     def _review_places(self) -> None:
