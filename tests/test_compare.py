@@ -335,6 +335,21 @@ def test_another_report_is_not_a_list_of_changes(tmp_path):
     assert "It may be another report" in render(comparison)
 
 
+def test_a_sheet_is_known_by_its_texts_wherever_they_are(tmp_path):
+    """Its name, the place of the table and a line of the title are others."""
+    table = make_table(["City", "Sales", "Costs"], rows=6)
+    other = make_table(["Bank", "Loans", "Deposits", "Offices"])
+    moved = [[None, None, "Preliminary"], [], *([None, *row] for row in table)]
+    before = save(tmp_path / "2023.xlsx", table, sheet="18", more={"19": other})
+    after = save(tmp_path / "2024.xlsx", other, sheet="18", more={"20": moved})
+
+    [change] = compare_files([before, after]).changes
+
+    pairs = {(sheet.before.sheet, sheet.after.sheet) for sheet in change.sheets}
+    assert pairs == {("18", "20"), ("19", "18")}
+    assert not change.new_sheets and not change.gone_sheets
+
+
 def test_a_report_with_fewer_periods_is_the_same_report(tmp_path):
     def make(year, quarters):
         top, below = [None], ["Industry"]
