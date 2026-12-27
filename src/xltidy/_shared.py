@@ -43,6 +43,27 @@ def cell_warnings(sheet: Sheet, cells: list[str], message: str) -> list[BookWarn
     return [BookWarning(message, sheet.name, tuple(cells))] if cells else []
 
 
+def undo_wrong_encoding(text: str) -> str:
+    """Return "Junín" for "JunÃ­n", which was saved in UTF-8 and read as Latin-1.
+
+    Any other text comes back as it is: once turned into bytes, it is not UTF-8.
+    """
+    if text.isascii():
+        return text
+    try:
+        return b"".join(map(_to_byte, text)).decode("utf-8")
+    except UnicodeError:
+        return text
+
+
+def _to_byte(letter: str) -> bytes:
+    # Windows-1252 is Latin-1 with more signs, and leaves five bytes without one.
+    try:
+        return letter.encode("cp1252")
+    except UnicodeEncodeError:
+        return letter.encode("latin-1")
+
+
 @cache
 def find_divisor(number_format: str) -> int:
     """Return the number Excel divides by before showing a value, usually 1."""

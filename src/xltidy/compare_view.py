@@ -17,7 +17,14 @@ from xltidy.compare import (
     Shared,
     SheetChange,
 )
-from xltidy.form import Column, Form, tell_names
+from xltidy.form import (
+    Column,
+    Form,
+    name_cell,
+    repair_letters,
+    tell_damaged,
+    tell_names,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +209,8 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
         text = f"Same name, written in another way: {count}"
         lines.append(Line(text, 2))
         lines += [Line(text, 3) for text in _list_names(sheet.restyled)]
+    if sheet.damaged:
+        lines.append(Line(tell_damaged(sheet.damaged), 2, "yellow"))
     if sheet.new_rows or sheet.gone_rows:
         text = f"Names of the rows: {len(sheet.new_rows)} new, {len(sheet.gone_rows)}"
         lines.append(Line(f"{text} gone", 2, "dim"))
@@ -502,6 +511,10 @@ def _describe_sheet(sheet: SheetChange) -> dict:
         "other_data_in_the_same_letter": [
             {"column": was.letter, "before": list(was.names), "now": list(now.names)}
             for was, now in sheet.find_misread()
+        ],
+        "damaged_letters": [
+            {"cell": name_cell(place), "text": text, "may_be": repair_letters(text)}
+            for place, text in sheet.damaged.items()
         ],
         "new_rows": sheet.new_rows,
         "gone_rows": sheet.gone_rows,

@@ -152,6 +152,55 @@ def test_another_year_is_not_a_hint(check):
     assert not any("alike" in finding.text for finding in result.findings)
 
 
+DAMAGED = "Jun\u00c3\u00adn"
+
+
+def damage(rows, name=DAMAGED):
+    return [[name if value == PLACES[0] else value for value in row] for row in rows]
+
+
+def test_damaged_letters_need_review(check):
+    before = damage(make_rows(), "Junín")
+
+    result = check(BY_NAME, before, damage(make_rows(more=7)))
+
+    assert result.verdict is Verdict.NOT_SURE
+    (finding,) = result.findings
+    assert (finding.kind, finding.is_sure) == (Kind.LETTERS, False)
+    assert f'"{DAMAGED}", and it may be "Junín"' in finding.text
+    # If they were there before, nothing changed.
+    before = damage(make_rows())
+    result = check(BY_NAME, before, damage(make_rows(more=7)))
+    assert result.verdict is Verdict.NOT_AFFECTED
+
+
+def test_a_filter_that_does_not_find_the_damaged_name(check):
+    code = (
+        "import pandas as pd\n\n\n"
+        "def transform(path):\n"
+        "    df = pd.read_excel(path)\n"
+        '    return df[df["Department"] == "Junín"]\n'
+    )
+    before = damage(make_rows(), "Junín")
+
+    result = check(code, before, damage(make_rows(more=7)))
+
+    assert result.verdict is Verdict.AFFECTED
+    assert Kind.LETTERS in [finding.kind for finding in result.findings]
+
+
+def test_damaged_letters_in_a_column_that_the_script_does_not_use(check):
+    before, after = (
+        [[*row, note if n else "Note"] for n, row in enumerate(make_rows(more=more))]
+        for note, more in (("revisión", 0), ("revisi\u00c3\u00b3n", 7))
+    )
+
+    result = check(BY_NAME, before, after)
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+    assert any("does not use that column" in text for text in result.harmless)
+
+
 def test_another_name_is_not_clear(check):
     header = ["Department of destination", "Sales", "Cost"]
 

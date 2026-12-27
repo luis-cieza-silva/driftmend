@@ -18,7 +18,7 @@ from xltidy._dates import hide_years, shorten_school_years
 from xltidy._local import run_locally
 from xltidy._process import RunError, clean
 from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
-from xltidy.form import Column, simplify, tell_names
+from xltidy.form import Column, simplify, tell_damaged, tell_names
 from xltidy.usage import Usage, read_usage
 
 TIMEOUT = 300
@@ -45,6 +45,7 @@ class Kind(StrEnum):
     CONTENT = "content"
     PERIOD = "period"
     UNIT = "unit"
+    LETTERS = "letters"
     ROWS = "rows"
     # The table of the script is not like the one before.
     TABLE = "table"
@@ -308,7 +309,35 @@ class _Judge:
             units = [f.unit or "not said" for f in (sheet.before, sheet.after)]
             text = f'The unit was "{units[0]}", and now it is "{units[1]}".'
             self._add(Kind.UNIT, text)
+        self._review_letters(sheet, used, read)
         _Columns(self, sheet, used, read).review()
+
+    def _review_letters(
+        self, sheet: SheetChange, used: dict, read: dict | None
+    ) -> None:
+        """Look for damaged letters in the columns that the script uses.
+
+        It is a doubt, because the script can correct them.
+        """
+        # Also those that it used before: with "JunÃ­n", a filter by "Junín" finds
+        # nothing, and then it looks as if the script did not use the column.
+        columns = {
+            pair.after.index
+            for pair in sheet.pairs
+            if str(pair.before.index) in used["columns"]
+        }
+        if read:
+            columns |= {int(index) for index in read["columns"]}
+        damaged = {
+            place: text
+            for place, text in sheet.damaged.items()
+            if read is None or place[1] in columns
+        }
+        if damaged:
+            self._add(Kind.LETTERS, tell_damaged(damaged), is_sure=False)
+        elif sheet.damaged:
+            text = tell_damaged(sheet.damaged)
+            self.harmless.append(f"{text} The script does not use that column.")
 
     def _is_only_sheet(self, sheet: SheetChange) -> bool:
         """Tell whether no other new sheet has the same columns."""

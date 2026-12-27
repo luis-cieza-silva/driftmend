@@ -10,7 +10,7 @@ from xltidy._units import find_unit_phrase
 from xltidy.cli import app
 from xltidy.compare import Doubt, compare_files, find_files
 from xltidy.compare_view import as_data, render
-from xltidy.form import describe
+from xltidy.form import describe, is_damaged, repair_letters
 from xltidy.read import read_book
 
 BANKS = ["North", "South", "East"]
@@ -220,6 +220,39 @@ def test_a_name_that_looks_the_same(tmp_path, name, shown):
     text = render(comparison)
     assert f'"Año fiscal" is now "{shown}"' in text
     assert ("they look the same" in text) == ("\u0303" in name)
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Junín", "Áncash", "Ñuñoa", "Ócoa", "“São Paulo”", "CORAÇÃO", "5 – 6 €", "東京"],
+)
+@pytest.mark.parametrize("encoding", ["cp1252", "latin-1"])
+def test_letters_damaged_by_another_encoding(text, encoding):
+    # Windows-1252 has no sign for some bytes, and programs leave them as Latin-1 does.
+    damaged = "".join(
+        bytes([byte]).decode("latin-1" if byte in b"\x81\x8d\x8f\x90\x9d" else encoding)
+        for byte in text.encode()
+    )
+
+    assert is_damaged(damaged) and repair_letters(damaged) == text
+    assert not is_damaged(text) and repair_letters(text) is None
+
+
+def test_compare_says_the_damaged_letters(tmp_path):
+    before = make_table(["City", "Año", "Rate"])
+    after = make_table(["City", "AÃ±o", "Rate"])
+    after[2][0], after[3][0] = "PerÃº", "Jun\ufffdn"
+
+    comparison, change = compare_tables(tmp_path, before, after)
+    [sheet] = change.sheets
+
+    assert list(sheet.damaged.values()) == ["AÃ±o", "PerÃº", "Jun\ufffdn"]
+    # It is still the same column.
+    assert all(pair.is_sure for pair in sheet.pairs)
+    text = " ".join(render(comparison).split())
+    assert '3 texts have letters damaged by another encoding: B1 is "AÃ±o"' in text
+    [data] = as_data(comparison)["changes"][0]["sheets"]
+    assert [d["may_be"] for d in data["damaged_letters"]] == ["Año", "Perú", None]
 
 
 def test_only_the_capital_letters_change(tmp_path):
