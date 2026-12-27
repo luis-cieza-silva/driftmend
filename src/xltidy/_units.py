@@ -49,8 +49,9 @@ _NEXT_TO_CURRENCY = re.compile(
     rf"(?i){_MARK} ?(?:{_JOINTS})?(?:{_CURRENCY})(?!\w)"
     rf"|(?<!\w)(?:{_CURRENCY}) ?{_MARK}"
 )
-# An amount, as in "income over 3 million dollars". A year can be before a unit.
-_AMOUNT = re.compile(rf"(?<![\d.,])(?!(?:19|20)\d\d ?{_MARK})\d[\d.,]* ?{_MARK}")
+# An amount, as in "income over 3 million dollars". A year can be before a unit, and
+# so can a number that a comma or a period ends, as in "Sales 2024, in thousands".
+_AMOUNT = re.compile(rf"(?<![\d.,])(?!(?:19|20)\d\d ?{_MARK})\d(?:[\d.,]*\d)? ?{_MARK}")
 
 
 @cache
