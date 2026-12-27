@@ -127,9 +127,10 @@ What to do
 ```
 
 - **The first table is the base.** Review it, because the next files are compared with that one.
-- **`xltidy accept transform.py`** delivers the table that was stopped, after you reviewed it. A table with only the last years stops each time that they move, if the script takes a column by its place.
+- **`xltidy accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
-- **`--earlier reports/`** gives it the files of other years at the start.
+- **`--earlier reports/`** gives it the files of other years at the start. It goes from the newest to the oldest, keeps those that the script reads well and says why it left out the others.
+- **It does not review the values**, as `check` does not. If "Lima" is now "LIMA", those rows can be missing without a warning.
 - **`--accept-doubts`** delivers the table also if it is not sure. If it is sure that something is wrong, it always stops.
 - **`xltidy history transform.py`** lists the runs, and `xltidy show transform.py 12` shows what one of them said.
 
@@ -249,9 +250,10 @@ xltidy run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
 Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo está bien, escribe la tabla. Si no, se detiene con un error, dice por qué y deja `tabla.csv` como estaba, así que la carga no ocurre.
 
 - **La primera tabla es la base.** Revísala, porque los siguientes archivos se comparan con ese.
-- **`xltidy accept transformar.py`** entrega la tabla detenida, después de que la revises. Una tabla que solo trae los últimos años se detiene cada vez que estos se mueven, si el script toma la columna por su lugar.
+- **`xltidy accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
 - **El script debe seguir leyendo los archivos anteriores.** `run` guarda un archivo de cada formato con su tabla y prueba el script con todos cada vez. Si lo corriges para el formato nuevo y se daña uno anterior, se detiene y dice cuál.
-- **`--earlier reportes/`** le da los archivos de otros años al inicio.
+- **`--earlier reportes/`** le da los archivos de otros años al inicio. Va del más nuevo al más antiguo, guarda los que el script lee bien y dice por qué dejó fuera a los demás.
+- **No revisa los valores**, igual que `check`. Si «Lima» ahora es «LIMA», esas filas pueden faltar sin aviso.
 - **`--accept-doubts`** entrega la tabla aunque no esté seguro. Si está seguro de que algo está mal, siempre se detiene.
 - **`xltidy history transformar.py`** lista las ejecuciones y `xltidy show transformar.py 12` muestra qué dijo una.
 
