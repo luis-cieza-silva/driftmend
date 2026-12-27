@@ -129,7 +129,8 @@ class SheetChange:
     gone: list[Column] = field(default_factory=list)
     # In both, with another name.
     renamed: list[Pair] = field(default_factory=list)
-    # The name changes only in capital letters, accents, punctuation or footnotes.
+    # The name changes only in capital letters, accents, punctuation, spaces or
+    # footnotes.
     restyled: list[Pair] = field(default_factory=list)
     # The columns that are gone and the new ones with their same texts. Which one takes
     # its place, if any, is not sure.
@@ -474,7 +475,10 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     for pair in change.pairs:
         if pair.before.key != pair.after.key:
             change.renamed.append(pair)
-        elif _write(pair.before) != _write(pair.after):
+        elif _write(pair.before) != _write(pair.after) or (
+            pair.before.names == pair.after.names
+            and pair.before.written != pair.after.written
+        ):
             change.restyled.append(pair)
     labels = before.row_labels, after.row_labels
     change.new_rows = [labels[1][key] for key in labels[1] if key not in labels[0]]

@@ -52,6 +52,8 @@ Columns are found by their names, with all the lines of the header, and not by t
 - **To check:** the name has other words, such as "Dept. of destination", or several new columns have the same texts, or the column has figures, which change every time.
 - **Another column:** "Dept. in charge" took its place and has other texts. Then one is gone and the other is new.
 
+It also finds the names that look the same and are not, because a script does not find them: capital letters, a hyphen, "ano" for "año", or a space at the end. It shows what nobody sees: `"Sales" is now "Sales[space]"`.
+
 It also says if a column keeps its name but has other texts. A name where only the year or the month changes is not a change, but it is said at the end, because a script that looks for the exact name does not find it.
 
 The order comes from the dates in the names or the titles of the files; if one has none, it is the order of the names.

@@ -54,6 +54,48 @@ def test_a_short_name_stops_it_and_is_clear(check):
     assert '"Department" is now "Dept."' in finding.text
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("Department ", "Department[space]"),
+        ("DEPARTMENT", "DEPARTMENT"),
+        ("Department-", "Department-"),
+    ],
+)
+def test_the_same_name_written_in_another_way(check, name, shown):
+    after = make_rows([name, "Sales", "Cost"], more=7)
+
+    result = check(BY_NAME, make_rows(), after)
+
+    assert result.verdict is Verdict.AFFECTED
+    (finding,) = result.findings
+    assert (finding.kind, finding.lines) == (Kind.NAME, (7, 8))
+    assert finding.is_clear
+    assert f'"Department" is now "{shown}"' in finding.text
+    # A script that still works is not affected.
+    result = check(BY_PLACE, make_rows(), after)
+    assert result.verdict is Verdict.NOT_AFFECTED
+    assert not result.findings
+
+
+def test_a_name_that_only_makes_the_script_stop(check):
+    """The table does not depend on the column, but the script looks for it."""
+    code = (
+        "import pandas as pd\n\n\n"
+        "def transform(path):\n"
+        "    df = pd.read_excel(path)\n"
+        '    return df.drop(columns=["Cost"])\n'
+    )
+    after = make_rows(["Department", "Sales", "Cost "], more=7)
+
+    result = check(code, make_rows(), after)
+
+    assert result.verdict is Verdict.AFFECTED
+    (finding,) = result.findings
+    assert finding.lines == (6,) and finding.is_clear
+    assert '"Cost" is now "Cost[space]"' in finding.text
+
+
 def test_a_small_table_with_most_of_its_names_changed(check):
     after = move_sales(make_rows(["Dept.", "Sales", "Total expenses"], more=7))
 
