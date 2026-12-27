@@ -164,6 +164,16 @@ class SheetChange:
         return offsets.pop()
 
     @property
+    def damaged(self) -> dict[tuple[int, int], str]:
+        """Return the texts with damaged letters that were not there before."""
+        known = set(self.before.damaged.values())
+        return {
+            place: text
+            for place, text in self.after.damaged.items()
+            if text not in known
+        }
+
+    @property
     def has_other_sheet_name(self) -> bool:
         return self.before.sheet != self.after.sheet
 
@@ -201,7 +211,7 @@ class SheetChange:
     def is_change(self) -> bool:
         return (
             self.is_other_form
-            or bool(self.restyled or self.refilled)
+            or bool(self.restyled or self.refilled or self.damaged)
             or self.has_other_sheet_name
             or self.has_other_unit
         )

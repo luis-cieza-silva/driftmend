@@ -54,6 +54,8 @@ Columns are found by their names, with all the lines of the header, and not by t
 
 It also finds the names that look the same and are not, because a script does not find them: capital letters, a hyphen, "ano" for "año", or a space at the end. It shows what nobody sees: `"Sales" is now "Sales[space]"`.
 
+It says if a wrong encoding damaged the letters of the new file, and what they were: `"JunÃ­n"` may be `"Junín"`. `check` asks for a review if the script uses that column.
+
 It also says if a column keeps its name but has other texts. A name where only the year or the month changes is not a change, but it is said at the end, because a script that looks for the exact name does not find it.
 
 The order comes from the dates in the names or the titles of the files; if one has none, it is the order of the names.

@@ -22,7 +22,7 @@ from xltidy._dates import (
     is_period,
     simplify_letters,
 )
-from xltidy._shared import find_covered
+from xltidy._shared import find_covered, undo_wrong_encoding
 from xltidy._units import find_unit_phrase, find_unit_scale
 from xltidy.book import CellType, Range, Sheet
 
@@ -89,6 +89,8 @@ class Form:
     texts: dict[int, frozenset[str]] = field(default_factory=dict)
     # All the texts of the sheet, simplified, to find it again in another file.
     words: frozenset[str] = frozenset()
+    # The texts with letters that a wrong encoding damaged, by row and column.
+    damaged: dict[tuple[int, int], str] = field(default_factory=dict)
     # There is another table below, with its own header, that is not described.
     has_more_tables: bool = False
 
@@ -133,14 +135,42 @@ def _mark_character(letter: str) -> str:
     return "[special space]" if is_hidden and letter != " " else letter
 
 
+def is_damaged(text: str) -> bool:
+    """Tell whether its letters were read with another encoding."""
+    # "\ufffd" is what is left of a letter that could not be read.
+    return "\ufffd" in text or undo_wrong_encoding(text) != text
+
+
+def repair_letters(text: str) -> str | None:
+    """Return the text as it was, or None if it is not known."""
+    right = undo_wrong_encoding(text)
+    return right if right != text and "\ufffd" not in right else None
+
+
+def tell_damaged(damaged: dict[tuple[int, int], str]) -> str:
+    """Say how many texts have damaged letters, and which one is the first."""
+    place, text = next(iter(damaged.items()))
+    count = "1 text has" if len(damaged) == 1 else f"{len(damaged):,} texts have"
+    example = f'{name_cell(place)} is "{text}"'
+    if right := repair_letters(text):
+        example += f', and it may be "{right}"'
+    return f"{count} letters damaged by another encoding: {example}."
+
+
+def name_cell(place: tuple[int, int]) -> str:
+    row, column = place
+    return f"{get_column_letter(column)}{row}"
+
+
 def simplify(text: str) -> str:
     """Leave out capital letters, accents, punctuation and which period it is."""
-    return _NOT_A_WORD.sub(" ", hide_periods(text)).strip()
+    return _NOT_A_WORD.sub(" ", hide_periods(undo_wrong_encoding(text))).strip()
 
 
 def simplify_exactly(text: str) -> str:
     """Do the same, but leave which period it is."""
-    return _NOT_A_WORD.sub(" ", simplify_letters(_FOOTNOTE.sub("", text))).strip()
+    text = _FOOTNOTE.sub("", undo_wrong_encoding(text))
+    return _NOT_A_WORD.sub(" ", simplify_letters(text)).strip()
 
 
 class _Cells:
@@ -230,6 +260,12 @@ def describe(sheet: Sheet) -> Form | None:
         if column in labels and isinstance(text, str) and simplify(text)
     }
     form.texts = _find_texts(cells, data)
+    form.damaged = {
+        (row, column): value
+        for row, values in cells.rows.items()
+        for column, value in values.items()
+        if isinstance(value, str) and is_damaged(value)
+    }
     values = (value for row in cells.rows.values() for value in row.values())
     form.words = frozenset(simplify(v) for v in values if isinstance(v, str)) - {""}
     form.has_more_tables = any(_is_header(cells, row, labels, form) for row in data)
