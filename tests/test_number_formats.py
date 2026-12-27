@@ -4,12 +4,19 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy._shared import find_hidden_kinds, find_smallest_shown, is_invisible
+from xltidy._shared import find_format_problem, is_invisible
+from xltidy.book import Cell, CellType
 from xltidy.inspection import render, show_cells
 from xltidy.xls import read_xls
 from xltidy.xlsx import read_xlsx
 
 ALL = {"positive", "negative", "zero", "text"}
+NEVER = float("inf")
+
+
+def find_problem(value, number_format):
+    kind = CellType.TEXT if isinstance(value, str) else CellType.NUMBER
+    return find_format_problem(Cell(1, 1, value, kind, number_format=number_format))
 
 
 @pytest.mark.parametrize(
@@ -48,7 +55,13 @@ ALL = {"positive", "negative", "zero", "text"}
     ],
 )
 def test_what_each_format_hides(number_format, hidden):
-    assert find_hidden_kinds(number_format) == hidden
+    # The numbers are large, so that no format rounds them to nothing.
+    values = {"positive": 10**9, "negative": -(10**9), "zero": 0, "text": "code"}
+    problems = {kind: find_problem(v, number_format) for kind, v in values.items()}
+
+    assert {kind for kind, problem in problems.items() if problem} == hidden
+    assert problems["zero"] in (None, "zero")
+    assert {problems[kind] for kind in hidden - {"zero"}} <= {"value"}
 
 
 @pytest.mark.parametrize(
@@ -70,12 +83,15 @@ def test_what_each_format_hides(number_format, hidden):
         ("#.##", (0, 0)),
         ("#%", (0, 0)),
         ('#" kg"', (0, 0)),
-        (";;;", (0, 0)),
+        (";;;", (NEVER, NEVER)),
         ("[<5]#", (0, 0)),
     ],
 )
 def test_the_smallest_number_that_each_format_shows(number_format, smallest):
-    assert find_smallest_shown(number_format) == smallest
+    for sign, limit in zip((1, -1), smallest, strict=True):
+        for size in (0.001, 0.499, 0.5, 499, 500, 499_999, 500_000):
+            problem = "value" if size < limit else None
+            assert find_problem(sign * size, number_format) == problem
 
 
 def write(tmp_path, cells, *, hide_zeros=False):
