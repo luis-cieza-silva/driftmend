@@ -8,6 +8,7 @@ import json
 import shutil
 import sys
 import tempfile
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
@@ -83,6 +84,22 @@ class Check:
     runs: int = 0
 
 
+@dataclass(frozen=True, slots=True)
+class Made:
+    """The table that the script makes of a file, as CSV, or why it did not."""
+
+    table: bytes | None = None
+    error: ScriptError | None = None
+
+
+@dataclass(slots=True)
+class Review:
+    check: Check
+    # What it makes of the new file and of each example. Empty if it did not run.
+    after: Made = field(default_factory=Made)
+    examples: list[Made] = field(default_factory=list)
+
+
 def check_script(
     script: Path, before: Path, after: Path, *, timeout: float = TIMEOUT
 ) -> Check:
@@ -90,19 +107,45 @@ def check_script(
 
     It runs the script many times with copies of both files. Nothing is saved.
     """
+    return review_script(script, before, after, timeout=timeout).check
+
+
+def review_script(
+    script: Path,
+    before: Path,
+    after: Path,
+    examples: Sequence[Path] = (),
+    *,
+    timeout: float = TIMEOUT,
+) -> Review:
+    """Do the same, and return also the tables of the new file and of the examples."""
     try:
         usage = read_usage(script.read_bytes())
     except (SyntaxError, ValueError) as error:
-        return _stop(f"The script is not valid Python: {error}")
+        return Review(_stop(f"The script is not valid Python: {error}"))
     change = compare_pair(before, after)
     for file in (change.before, change.after):
         if file.problem:
-            return _stop(f"{file.name} could not be compared. {file.problem}")
+            problem = f"{file.name} could not be compared. {file.problem}"
+            return Review(_stop(problem))
     try:
-        answer = _run(script, before, after, change, timeout)
+        answer, tables = _run(script, before, after, examples, change, timeout)
     except RunError as error:
-        return _stop(str(error))
-    return judge(change, usage, answer)
+        return Review(_stop(str(error)))
+    made = [_read_made(name, answer, tables) for name in _name_tables(examples)]
+    return Review(judge(change, usage, answer), made[0], made[1:])
+
+
+def _name_tables(examples: Sequence[Path]) -> list[str]:
+    return ["after", *map(str, range(len(examples)))]
+
+
+def _read_made(name: str, answer: dict, tables: dict[str, bytes]) -> Made:
+    # If the script could not start, it is the same error for all.
+    error = answer["tables"].get(name, answer.get("problem"))
+    if name in tables and not error:
+        return Made(tables[name])
+    return Made(error=_read_error(error) if error else None)
 
 
 def _stop(problem: str, runs: int = 0) -> Check:
@@ -110,22 +153,36 @@ def _stop(problem: str, runs: int = 0) -> Check:
 
 
 def _run(
-    script: Path, before: Path, after: Path, change: FileChange, timeout: float
-) -> dict:
+    script: Path,
+    before: Path,
+    after: Path,
+    examples: Sequence[Path],
+    change: FileChange,
+    timeout: float,
+) -> tuple[dict, dict[str, bytes]]:
+    """Return what the program answers, and the tables that the script made."""
     with tempfile.TemporaryDirectory() as folder:
-        request: dict = {"script": str(script.resolve())}
-        files = {"before": (before, change.before), "after": (after, change.after)}
-        for name, (path, file) in files.items():
+        copies = {}
+        files = [before, after, *examples]
+        names = ["before", *_name_tables(examples)]
+        for name, path in zip(names, files, strict=True):
             # With its name, because a script can read the year from it.
-            copy = Path(folder, name, path.name)
-            copy.parent.mkdir()
-            shutil.copyfile(path, copy)
-            request[name] = [str(copy), list_first_rows(file)]
+            copies[name] = Path(folder, name, "file", path.name)
+            copies[name].parent.mkdir(parents=True)
+            shutil.copyfile(path, copies[name])
+        tables = {name: Path(folder, name, "table.csv") for name in names[1:]}
+        request = {
+            "script": str(script.resolve()),
+            "before": [str(copies["before"]), list_first_rows(change.before)],
+            "after": [str(copies["after"]), list_first_rows(change.after)],
+            "tables": {n: [str(copies[n]), str(path)] for n, path in tables.items()},
+        }
         output, errors = run_locally(
             _PROGRAM, json.dumps(request).encode(), timeout, str(Path.cwd())
         )
+        made = {n: path.read_bytes() for n, path in tables.items() if path.exists()}
     try:
-        return json.loads(output)
+        return json.loads(output), made
     except ValueError as error:
         last = errors.splitlines()[-1] if errors else "It said nothing."
         raise RunError(f"The script ended all the program. {last}") from error
@@ -156,6 +213,12 @@ def judge(change: FileChange, usage: Usage, answer: dict) -> Check:
         return _stop(
             "The script gives another table each time with the same file, so they "
             "cannot be compared.",
+            runs,
+        )
+    if not all(table["is_plain"] for table in tables):
+        return _stop(
+            "The script gives another table when it is watched, so it is not known "
+            "what it uses.",
             runs,
         )
     if not before["sheets"]:
@@ -344,6 +407,8 @@ class _Columns:
         elif pair.doubt is Doubt.OTHER_TEXTS:
             text = f"{_quote(pair.after)} has other texts{_tell_texts(pair)}."
             self._judge._add(Kind.CONTENT, text, lines, is_sure=False)
+        elif pair.doubt and self._read is not None and self._knows(pair):
+            self._judge.harmless.append(f"{text}: the script has both names.")
         elif pair.doubt:
             text += f"{_tell_texts(pair)}. Check that it is the same data."
             self._judge._add(Kind.NAME, text, lines, is_sure=is_broken)
@@ -376,13 +441,36 @@ class _Columns:
         """Tell whether the periods moved to other columns, as in the last five years.
 
         If the one before is not in the new file, nor the new one in the file before,
-        only the name changed: "Dollars of 2023" and "Dollars of 2024".
+        only the name changed: "Dollars of 2023" and "Dollars of 2024". But with some
+        years between both files, the ones that moved are not in both either. Then the
+        other columns tell it: there, they are of other periods too.
         """
+        lines = range(min(len(pair.before.names), len(pair.after.names)))
+        changed = [n for n in lines if pair.before.names[n] != pair.after.names[n]]
+        others = [c for c in self._sheet.before.columns if c.key == pair.before.key]
+        if any(
+            len(c.names) > n and c.names[n] != pair.before.names[n]
+            for c in others
+            for n in changed
+        ):
+            return True
         names = [
             {column.exact_key for column in form.columns}
             for form in (self._sheet.before, self._sheet.after)
         ]
         return pair.before.exact_key in names[1] or pair.after.exact_key in names[0]
+
+    def _knows(self, pair: Pair) -> bool:
+        """Tell whether the script was written for both names of a column.
+
+        If the new name was already in the file before, it can be there for another one.
+        """
+        old = {column.exact_key for column in self._sheet.before.columns}
+        return bool(
+            pair.after.exact_key not in old
+            and self._usage.find_name(pair.before)
+            and self._usage.find_name(pair.after)
+        )
 
     def _is_named(self, column: Column) -> bool:
         return bool(

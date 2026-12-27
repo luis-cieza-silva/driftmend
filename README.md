@@ -4,6 +4,7 @@ A script reads an Excel report that comes out every month or every year. One day
 
 - `compare` says which files of a report changed their form, and what changed.
 - `check` says if what changed affects your script, and in which line.
+- `run` delivers the table of your script, or stops if it would be wrong.
 - `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
 
 It works in the terminal, for people, for programs and for AI agents. It does not change your files and does not use AI.
@@ -96,6 +97,46 @@ It also finds the change that gives a wrong table without an error, such as a sc
 
 The exit code is 0 if the change does not affect the script, 1 if it does, and 2 if it is not sure and somebody has to look.
 
+## Get the table only if it can be trusted
+
+`run` is for a script that nobody watches, such as one in a cron:
+
+```
+xltidy run transform.py 2024.xlsx --out table.csv
+```
+
+It does the same as `check`, against the last file that was read well. If all is well, it writes the table. If not, it stops with an error, says why, and leaves `table.csv` as it was. So the next step only happens with a good table:
+
+```
+xltidy run transform.py new.xlsx --out table.csv && python load.py
+```
+
+```
+Stopped with 2024.xlsx: the script does not read well the new file.
+  table.csv is as it was before.
+  Compared with 2023.xlsx.
+
+What affects it
+  Line 6: "Amount" moved from C to D, and the script now takes "Region".
+    Clear: there is one way to repair it.
+
+What to do
+  If the warning is right, correct the script and use run again.
+  If the table is right, use accept. The table is in:
+    .xltidy/transform.py/pending/table.csv
+```
+
+- **The first table is the base.** Review it, because the next files are compared with that one.
+- **`xltidy accept transform.py`** delivers the table that was stopped, after you reviewed it. A table with only the last years stops each time that they move, if the script takes a column by its place.
+- **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
+- **`--earlier reports/`** gives it the files of other years at the start.
+- **`--accept-doubts`** delivers the table also if it is not sure. If it is sure that something is wrong, it always stops.
+- **`xltidy history transform.py`** lists the runs, and `xltidy show transform.py 12` shows what one of them said.
+
+All is kept in `.xltidy/`, next to the script, with copies of the Excel files. It has its own `.gitignore`, so it does not go to Git. Use `--state` to keep it in another folder. In a server, that folder has to stay between runs.
+
+The exit code is 0 if the table was delivered, 1 if it stopped because it would be wrong, and 2 if it is not sure. The table is always CSV.
+
 ## Inspect a file
 
 ```
@@ -154,6 +195,7 @@ Un script lee un reporte en Excel que sale cada mes o cada año. Un día el repo
 
 - `compare` dice qué archivos de un reporte cambiaron de forma y qué cambió.
 - `check` dice si lo que cambió afecta a tu script y en qué línea.
+- `run` entrega la tabla de tu script, o se detiene si estaría equivocada.
 - `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
 
 Funciona en la terminal, para personas, programas y agentes de IA. No modifica tus archivos y no usa IA.
@@ -195,6 +237,27 @@ Para saberlo, ejecuta el script muchas veces con una columna cambiada en memoria
 - **No revisa los valores.** Si «Lima» ahora es «LIMA» y el script busca «Lima», puede no verlo.
 
 El código de salida es 0 si el cambio no afecta al script, 1 si lo afecta y 2 si no es seguro y alguien debe mirarlo.
+
+### Obtener la tabla solo si es confiable
+
+`run` es para un script que nadie vigila, como uno en un cron:
+
+```
+xltidy run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
+```
+
+Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo está bien, escribe la tabla. Si no, se detiene con un error, dice por qué y deja `tabla.csv` como estaba, así que la carga no ocurre.
+
+- **La primera tabla es la base.** Revísala, porque los siguientes archivos se comparan con ese.
+- **`xltidy accept transformar.py`** entrega la tabla detenida, después de que la revises. Una tabla que solo trae los últimos años se detiene cada vez que estos se mueven, si el script toma la columna por su lugar.
+- **El script debe seguir leyendo los archivos anteriores.** `run` guarda un archivo de cada formato con su tabla y prueba el script con todos cada vez. Si lo corriges para el formato nuevo y se daña uno anterior, se detiene y dice cuál.
+- **`--earlier reportes/`** le da los archivos de otros años al inicio.
+- **`--accept-doubts`** entrega la tabla aunque no esté seguro. Si está seguro de que algo está mal, siempre se detiene.
+- **`xltidy history transformar.py`** lista las ejecuciones y `xltidy show transformar.py 12` muestra qué dijo una.
+
+Todo se guarda en `.xltidy/`, junto al script, con copias de los Excel. Tiene su propio `.gitignore`, así que no se sube a Git. Con `--state` se guarda en otra carpeta. En un servidor, esa carpeta debe conservarse entre ejecuciones.
+
+El código de salida es 0 si entregó la tabla, 1 si se detuvo porque estaría equivocada y 2 si no es seguro. La tabla siempre es CSV.
 
 ### Inspeccionar un archivo
 

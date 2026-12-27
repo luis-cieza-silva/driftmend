@@ -1,0 +1,119 @@
+"""Tell what a run did, for people, for an AI agent and as JSON."""
+
+import os
+from collections.abc import Sequence
+from dataclasses import asdict
+
+from xltidy.check_view import tell_details
+from xltidy.compare_view import Line
+from xltidy.outcome import BrokenExample, Outcome, Run
+
+
+def render(run: Run) -> str:
+    """Return the text for an AI agent, or for the record."""
+    return "\n".join("  " * line.level + line.text for line in tell(run))
+
+
+def as_data(run: Run) -> dict:
+    return asdict(run)
+
+
+def tell(run: Run) -> list[Line]:
+    lines = [_tell_outcome(run)]
+    if run.outcome is Outcome.STOPPED:
+        lines.append(Line(f"{_shorten(run.out)} is as it was before.", 1))
+    if run.compared_with:
+        lines.append(Line(f"Compared with {run.compared_with}.", 1))
+    lines += _tell_earlier(run)
+    if run.broken:
+        lines += [Line(""), Line("A file of before is not read as it was", 0, "bold")]
+        for example in run.broken:
+            lines.append(Line(_tell_broken(example), 1))
+        lines.append(
+            Line("A change in the script has to add the new form and keep the old.", 1)
+        )
+    details = tell_details(run.check) if run.check else []
+    if details and details[0].text:
+        lines.append(Line(""))
+    lines += details
+    if what := _tell_what_to_do(run):
+        lines += [Line(""), *what]
+    return lines
+
+
+def _tell_outcome(run: Run) -> Line:
+    rows = _count(run.rows or 0, "row")
+    if run.outcome is Outcome.STOPPED:
+        why = "it is not sure that the table is right"
+        if run.broken or (run.check and run.check.verdict == "affected"):
+            why = "the script does not read well"
+            why += " a file of before" if run.broken else " the new file"
+        return Line(f"Stopped with {run.file}: {why}.", style="bold red")
+    text = f"{rows} of {run.file} in {_shorten(run.out)}"
+    if run.outcome is Outcome.FIRST:
+        return Line(f"First table: {text}.", style="bold green")
+    if run.outcome is Outcome.WITH_DOUBTS:
+        return Line(f"Delivered with doubts: {text}.", style="bold yellow")
+    if run.outcome is Outcome.ACCEPTED:
+        return Line(f"Accepted: {text}.", style="bold green")
+    return Line(f"Delivered: {text}.", style="bold green")
+
+
+def _tell_earlier(run: Run) -> list[Line]:
+    lines = []
+    if run.earlier:
+        text = f"{_count(run.earlier, 'file')} of before read well. Review the tables:"
+        lines += [Line(""), Line(text), Line(f"{_shorten(run.folder)}/forms", 1)]
+    if run.left_out:
+        lines += [Line(""), Line("Files of before that were not kept", style="bold")]
+        lines += [Line(f"{name}: {why}", 1) for name, why in run.left_out]
+    return lines
+
+
+def _tell_broken(example: BrokenExample) -> str:
+    if error := example.error:
+        where = f"line {error.line}: " if error.line else ""
+        return f"{example.file}: {where}{error.type}: {error.message}"
+    return f"{example.file}: {example.difference}"
+
+
+def _tell_what_to_do(run: Run) -> list[Line]:
+    if run.outcome is Outcome.FIRST:
+        return [
+            Line("Review this table: the next ones are compared with this file."),
+        ]
+    if run.outcome is Outcome.WITH_DOUBTS:
+        return [Line("The next files are not compared with this one.", style="dim")]
+    if run.outcome is not Outcome.STOPPED:
+        return []
+    lines = [Line("What to do", style="bold")]
+    lines.append(
+        Line("If the warning is right, correct the script and use run again.", 1)
+    )
+    if run.has_table and not any(example.error for example in run.broken):
+        lines += [
+            Line("If the table is right, use accept. The table is in:", 1),
+            Line(f"{_shorten(run.folder)}/pending/table.csv", 2),
+        ]
+    return lines
+
+
+def tell_history(records: Sequence[dict]) -> list[Line]:
+    if not records:
+        return [Line("There are no runs of this script.")]
+    lines = []
+    for record in records:
+        when = record.get("when", "")[:16].replace("T", " ")
+        parts = [record["outcome"], record.get("file", "")]
+        lines.append(Line(f"{record['number']}  {when}  {'  '.join(parts)}"))
+    return lines
+
+
+def _shorten(path: str) -> str:
+    """Leave out the current folder."""
+    folder = os.path.join(os.getcwd(), "")
+    return path.removeprefix(folder)
+
+
+def _count(number: int, name: str) -> str:
+    return f"{number:,} {name}{'' if number == 1 else 's'}"
