@@ -273,6 +273,25 @@ def test_the_table_has_no_row_numbers_and_keeps_the_names(report):
     assert tables[0][1] == "Ucayali,90"
 
 
+@pytest.mark.parametrize("empty", [[4], [3, 6]])
+def test_the_numbers_of_the_rows_are_not_a_column(report, empty):
+    use = 'df.dropna(subset=["Sales"])'
+    report.edit(BY_NAME.replace('df.groupby("Department", as_index=False).sum()', use))
+    rows = make_rows()
+    for row in empty:
+        rows[row][1] = None
+
+    complete = report.run(2022, make_rows())
+    with_gaps = report.run(2023, rows)
+    complete_again = report.run(2024, make_rows(more=7))
+
+    # pandas keeps other numbers in the index if a row in the middle is removed.
+    assert complete.outcome is Outcome.FIRST
+    assert with_gaps.outcome is Outcome.DELIVERED, render(with_gaps)
+    assert with_gaps.rows == complete.rows - len(empty)
+    assert complete_again.outcome is Outcome.DELIVERED, render(complete_again)
+
+
 def test_numbers_that_are_left_out_of_the_table_are_said(report):
     """They can be the number of each row, or the years of a table that was turned."""
     turned = 'pd.DataFrame({"Sales": list(df["Sales"][:2])}, index=[2021, 2022])'

@@ -181,15 +181,8 @@ class _Script:
         return table
 
     def run(self, file: str):
-        """Return the table that the script makes, with its index as columns."""
-        return self.show_index(self.make_table(file))
-
-    def show_index(self, table):
-        import pandas as pd
-
-        if not isinstance(table.index, pd.RangeIndex):
-            table = table.reset_index(allow_duplicates=True, names=_name_index(table))
-        return table
+        """Return the table that the script makes, as it is delivered."""
+        return _show_index(self.make_table(file))
 
     def describe(self, error: BaseException) -> dict:
         """Return what happened, and the last line of the script that was running."""
@@ -205,19 +198,33 @@ def _name_index(table) -> list[str]:
     ]
 
 
+def _has_row_numbers(table) -> bool:
+    """Tell whether the index is only the number of each row.
+
+    It has gaps or another order after choosing or sorting rows, and says nothing.
+    """
+    index = table.index
+    return index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
+
+
+def _show_index(table):
+    """Return the table with its index as columns, only if it says something."""
+    if _has_row_numbers(table):
+        return table
+    return table.reset_index(allow_duplicates=True, names=_name_index(table))
+
+
 def _save_table(table, path: str) -> list[int]:
-    """Save it as CSV, with its index only if it says something.
+    """Save it as CSV.
 
     Return the first values of the index that was left out, if it is not 0, 1, 2...
     """
+    _show_index(table).to_csv(path, index=False, lineterminator="\n")
     index = table.index
-    # What is left after choosing or sorting rows: the number of each one.
-    is_number = index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
-    if not is_number:
-        table = table.reset_index(allow_duplicates=True, names=_name_index(table))
-    table.to_csv(path, index=False, lineterminator="\n")
     is_plain = list(index) == list(range(len(index)))
-    return [int(n) for n in index[:3]] if is_number and not is_plain else []
+    return (
+        [int(n) for n in index[:3]] if _has_row_numbers(table) and not is_plain else []
+    )
 
 
 def _describe(error: BaseException, line: int | None) -> dict:
@@ -266,8 +273,7 @@ def _examine(
         "rows": len(table),
         "is_repeatable": not _find_differences(table, script.run(file)),
         # The same as without this program between pandas and the file.
-        "is_plain": plain is None
-        or not _find_differences(script.show_index(plain), table),
+        "is_plain": plain is None or not _find_differences(_show_index(plain), table),
         "sheets": {},
     }
     if not answer["is_repeatable"]:
