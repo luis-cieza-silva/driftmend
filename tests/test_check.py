@@ -215,6 +215,23 @@ def test_two_columns_that_change_places(check):
     assert result.findings[0].kind is Kind.TABLE
 
 
+def test_a_new_column_that_is_still_empty(check):
+    """It has no data to change, so it is only seen in the table of the script."""
+    code = (
+        "import pandas as pd\n\n\n"
+        "def transform(path):\n"
+        "    return pd.read_excel(path)\n"
+    )
+    before = make_rows(["Department", "Sales", "Cost"])
+    after = make_rows(["Department", "Sales", "Cost"], more=7)
+    after[0] = [*after[0], "Tax"]
+
+    result = check(code, before, after)
+
+    assert result.verdict is Verdict.AFFECTED
+    assert [finding.kind for finding in result.findings] == [Kind.TABLE]
+
+
 def test_the_periods_that_move_to_other_columns(check):
     before = make_rows(["Department", "Sales 2022", "Sales 2023"])
     after = make_rows(["Department", "Sales 2023", "Sales 2024"], more=7)
