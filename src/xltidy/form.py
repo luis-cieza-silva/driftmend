@@ -60,7 +60,7 @@ class Column:
     @property
     def exact_key(self) -> str:
         """The same, with which period it is: "sales 2024" and not "sales #"."""
-        return _NOT_A_WORD.sub(" ", simplify_letters(self._full_name)).strip()
+        return simplify_exactly(self._full_name)
 
     @property
     def _full_name(self) -> str:
@@ -97,6 +97,11 @@ class Form:
 def simplify(text: str) -> str:
     """Leave out capital letters, accents, punctuation and which period it is."""
     return _NOT_A_WORD.sub(" ", hide_periods(text)).strip()
+
+
+def simplify_exactly(text: str) -> str:
+    """Do the same, but leave which period it is."""
+    return _NOT_A_WORD.sub(" ", simplify_letters(_FOOTNOTE.sub("", text))).strip()
 
 
 class _Cells:

@@ -315,6 +315,12 @@ def compare_files(paths: Sequence[Path]) -> Comparison:
     return Comparison(files, _group(files, changes), changes, problems, is_by_date)
 
 
+def compare_pair(before: Path, after: Path) -> FileChange:
+    """Compare two files in this order. One that cannot be read has its problem."""
+    files = [_read(path, path.name) for path in (before, after)]
+    return compare_two(*files)
+
+
 def _group(files: list[File], changes: list[FileChange]) -> list[list[File]]:
     """Put together the files with the same form, also if others are between them.
 
@@ -423,10 +429,6 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
     if not before.is_table and not after.is_table:
         return change
     pairs = _align(before.columns, after.columns)
-    total = max(len(before.columns), len(after.columns))
-    if len(pairs) < total * _SAME_REPORT:
-        change.is_other_report = True
-        return change
     pairs = [pair for pair in pairs if not _is_replaced(pair, before, after)]
     paired_before = {pair.before.index for pair in pairs}
     paired_after = {pair.after.index for pair in pairs}
@@ -443,6 +445,10 @@ def compare_forms(before: Form, after: Form) -> SheetChange:
             gone.remove(column)
             new.remove(found)
     pairs += _pair_by_texts(before, after, gone, new)
+    total = max(len(before.columns), len(after.columns))
+    if len(pairs) < total * _SAME_REPORT:
+        change.is_other_report = True
+        return change
     pairs = _judge(pairs, before, after)
     change.pairs = sorted(pairs, key=lambda pair: pair.after.index)
     change.new, change.gone = new, gone
@@ -527,7 +533,7 @@ def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
         doubt = None
         if texts and texts.part < _OTHER_TEXTS:
             doubt = Doubt.OTHER_TEXTS
-        elif pair.before.key != pair.after.key:
+        elif _join(pair.before.key) != _join(pair.after.key):
             if not texts or texts.part < _SAME_TEXTS:
                 doubt = Doubt.OTHER_NAME
             elif not _is_short_form(pair.before, pair.after):
@@ -540,6 +546,11 @@ def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
             doubt = Doubt.REPEATED
         judged.append(Pair(pair.before, pair.after, doubt, texts))
     return judged
+
+
+def _join(key: str) -> str:
+    """Take out the spaces, because a name can be cut in any place: "His- panic"."""
+    return key.replace(" ", "")
 
 
 def _is_short_form(a: Column, b: Column) -> bool:

@@ -7,6 +7,10 @@ from typing import Annotated
 import typer
 
 from xltidy.book import ReadError
+from xltidy.check import TIMEOUT, Verdict, check_script
+from xltidy.check_view import as_data as check_as_data
+from xltidy.check_view import render as render_check
+from xltidy.check_view import tell as tell_check
 from xltidy.compare import EXTENSIONS, compare_files, find_files
 from xltidy.compare_view import as_data, tell
 from xltidy.compare_view import render as render_comparison
@@ -46,6 +50,9 @@ _ForAI = Annotated[
 
   1. See what a file has:              xltidy inspect report.xlsx
   2. See what changed between files:   xltidy compare 2023.xlsx 2024.xlsx
+  3. See if it affects your script:
+
+     xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
 
 To see the options of a command: xltidy compare --help"""
 )
@@ -213,3 +220,53 @@ def compare(
         raise typer.Exit(code=2)
     if comparison.has_changes:
         raise typer.Exit(code=1)
+
+
+@app.command(
+    epilog="""Examples:
+
+  xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+
+The script needs a function transform(path) that reads one Excel file with pandas and
+returns a DataFrame. It has to do nothing else, because it runs many times. It runs in
+this computer with your permissions, on copies of the files.
+
+The exit code is 0 if the change does not affect the script, 1 if it does, and 2 if it
+is not sure."""
+)
+def check(
+    script: Annotated[
+        Path,
+        typer.Argument(exists=True, dir_okay=False, help="The Python script: .py."),
+    ],
+    before: Annotated[
+        Path,
+        typer.Option(exists=True, dir_okay=False, help="A file that it reads well."),
+    ],
+    after: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, help="The new file.")
+    ],
+    timeout: Annotated[
+        int, typer.Option(min=1, help="Most seconds to wait for the script.")
+    ] = TIMEOUT,
+    for_ai: _ForAI = False,
+    as_json: Annotated[
+        bool, typer.Option("--json", metavar=_FLAG, help="Print JSON, for programs.")
+    ] = False,
+) -> None:
+    """Say if what changed in a file affects your script, and in which lines.
+
+    It changes neither the files nor the script, and saves nothing.
+    """
+    if for_ai and as_json:
+        typer.echo("Error: Use --ai or --json, not both.", err=True)
+        raise typer.Exit(code=2)
+    result = check_script(script, before, after, timeout=timeout)
+    if as_json:
+        typer.echo(json.dumps(check_as_data(result), ensure_ascii=False))
+    elif for_ai:
+        typer.echo(render_check(result))
+    else:
+        Screen().show_lines(tell_check(result))
+    if result.verdict is not Verdict.NOT_AFFECTED:
+        raise typer.Exit(code=1 if result.verdict is Verdict.AFFECTED else 2)

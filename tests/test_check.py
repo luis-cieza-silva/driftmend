@@ -1,0 +1,408 @@
+import json
+import subprocess
+import sys
+from datetime import date
+
+import pytest
+import xlsxwriter
+from typer.testing import CliRunner
+
+from xltidy.check import Kind, Verdict, check_script
+from xltidy.cli import app
+from xltidy.usage import read_usage
+
+PLACES = ["Amazonas", "Ancash", "Cusco", "Lima", "Piura", "Puno", "Tacna", "Ucayali"]
+HEADER = ["Department", "Sales", "Cost"]
+BY_NAME = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Data")
+    df = df[["Department", "Sales"]]
+    return df.groupby("Department", as_index=False).sum()
+"""
+BY_PLACE = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path)
+    return pd.DataFrame({"place": df.iloc[:, 0], "sales": df.iloc[:, 1]})
+"""
+
+
+def make_rows(header=HEADER, places=PLACES, more=0):
+    """The figures of each file are others, as in a report of another year."""
+    rows = [
+        [place, *((n + 2) * 10**c + more for c in range(1, len(header)))]
+        for n, place in enumerate(places)
+    ]
+    return [header, *rows]
+
+
+@pytest.fixture
+def check(tmp_path):
+    def run(code, before, after, names=("2023.xlsx", "2024.xlsx"), sheets="Data"):
+        script = tmp_path / "transform.py"
+        script.write_text(code)
+        sheets = [sheets, sheets] if isinstance(sheets, str) else sheets
+        paths = []
+        for name, rows, sheet in zip(names, (before, after), sheets, strict=True):
+            paths.append(tmp_path / name)
+            write(paths[-1], rows, sheet)
+        return check_script(script, *paths, timeout=60)
+
+    return run
+
+
+def write(path, rows, sheet="Data"):
+    with xlsxwriter.Workbook(path) as book:
+        dates = book.add_format({"num_format": "yyyy-mm-dd"})
+        page = book.add_worksheet(sheet)
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row):
+                if isinstance(value, date):
+                    page.write_datetime(r, c, value, dates)
+                elif value is not None:
+                    page.write(r, c, value)
+
+
+def move_sales(rows):
+    """Put a new column before the sales."""
+    return [[row[0], "Region" if not n else n, *row[1:]] for n, row in enumerate(rows)]
+
+
+@pytest.mark.parametrize("code", [BY_NAME, BY_PLACE])
+def test_new_figures_do_not_affect_it(check, code):
+    result = check(code, make_rows(), make_rows(more=7))
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+    assert not result.findings
+
+
+def test_a_short_name_stops_it_and_is_clear(check):
+    result = check(BY_NAME, make_rows(), make_rows(["Dept.", "Sales", "Cost"], more=7))
+
+    assert result.verdict is Verdict.AFFECTED
+    assert (result.error.type, result.error.line) == ("KeyError", 7)
+    (finding,) = result.findings
+    assert (finding.kind, finding.lines) == (Kind.NAME, (7, 8))
+    assert finding.is_clear
+    assert '"Department" is now "Dept."' in finding.text
+
+
+def test_a_small_table_with_most_of_its_names_changed(check):
+    after = move_sales(make_rows(["Dept.", "Sales", "Total expenses"], more=7))
+
+    by_name, by_place = (
+        check(code, make_rows(), after) for code in (BY_NAME, BY_PLACE)
+    )
+
+    assert by_name.verdict is by_place.verdict is Verdict.AFFECTED
+    assert by_name.findings[0].is_clear
+    assert [finding.kind for finding in by_place.findings] == [Kind.PLACE]
+
+
+def test_another_report(check):
+    after = make_rows(["Bank", "Loans", "Deposits"], [f"Bank {n}" for n in range(9)])
+
+    for code in (BY_NAME, BY_PLACE):
+        assert check(code, make_rows(), after).verdict is not Verdict.NOT_AFFECTED
+
+
+def test_another_name_is_not_clear(check):
+    header = ["Department of destination", "Sales", "Cost"]
+
+    result = check(BY_NAME, make_rows(), make_rows(header, more=7))
+
+    assert result.verdict is Verdict.AFFECTED
+    assert not result.findings[0].is_clear
+
+
+def test_a_column_that_moved_only_affects_who_reads_by_place(check):
+    before, after = make_rows(), move_sales(make_rows(more=7))
+
+    by_name, by_place = (check(code, before, after) for code in (BY_NAME, BY_PLACE))
+
+    assert by_name.verdict is Verdict.NOT_AFFECTED
+    assert any('"Sales" moved from B to C' in text for text in by_name.harmless)
+    # It does not stop, so nobody would see it.
+    assert by_place.verdict is Verdict.AFFECTED
+    assert by_place.error is None
+    finding = next(f for f in by_place.findings if f.kind is Kind.PLACE)
+    assert 'the script now takes "Region"' in finding.text
+    assert finding.is_clear
+
+
+def test_a_change_in_what_it_does_not_use(check):
+    after = make_rows(["Department", "Sales", "Total expenses"], more=7)
+
+    result = check(BY_NAME, make_rows(), after)
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+    assert result.harmless == [
+        '"Cost" is now "Total expenses": the script does not use it.'
+    ]
+
+
+def test_a_column_that_is_gone(check):
+    after = [[row[0], row[2]] for row in make_rows(more=7)]
+
+    result = check(BY_NAME, make_rows(), after)
+
+    assert result.verdict is Verdict.AFFECTED
+    assert any(f.kind is Kind.GONE and f.lines == (7,) for f in result.findings)
+
+
+def test_the_name_of_the_sheet(check):
+    after = make_rows(more=7)
+
+    by_name, by_place = (
+        check(code, make_rows(), after, sheets=("Data", "Data 1"))
+        for code in (BY_NAME, BY_PLACE)
+    )
+
+    assert by_name.verdict is Verdict.AFFECTED
+    assert (by_name.findings[0].kind, by_name.findings[0].lines) == (Kind.SHEET, (6,))
+    assert by_place.verdict is Verdict.NOT_AFFECTED
+
+
+def test_the_unit(check):
+    def add_unit(unit, rows):
+        return [["Sales by department"], [f"In {unit} of dollars"], [], *rows]
+
+    code = BY_PLACE.replace("(path)\n", "(path, header=3)\n")
+
+    result = check(
+        code,
+        add_unit("thousands", make_rows()),
+        add_unit("millions", make_rows(more=7)),
+    )
+
+    assert result.verdict is Verdict.AFFECTED
+    assert [finding.kind for finding in result.findings] == [Kind.UNIT]
+
+
+def test_one_more_row_above_the_header(check):
+    code = BY_PLACE.replace("(path)\n", "(path, header=None, skiprows=2)\n")
+    before = [["Sales of the year"], *make_rows()]
+    after = [["Sales of the year"], ["By department"], *make_rows(more=7)]
+
+    result = check(code, before, after)
+
+    assert result.verdict is not Verdict.NOT_AFFECTED
+
+
+def test_the_period_in_a_name(check):
+    code = BY_NAME.replace("Sales", "Sales 2023")
+    before = make_rows(["Department", "Sales 2023", "Cost"])
+    after = make_rows(["Department", "Sales 2024", "Cost"], more=7)
+
+    assert check(code, before, after).verdict is Verdict.AFFECTED
+    assert check(BY_PLACE, before, after).verdict is Verdict.NOT_AFFECTED
+
+
+def test_the_periods_that_move_to_other_columns(check):
+    before = make_rows(["Department", "Sales 2022", "Sales 2023"])
+    after = make_rows(["Department", "Sales 2023", "Sales 2024"], more=7)
+
+    result = check(BY_PLACE, before, after)
+
+    assert result.verdict is Verdict.NOT_SURE
+    assert result.findings[0].kind is Kind.PERIOD
+
+
+def test_a_date_that_it_uses(check):
+    header = ["Department", "Day", "Sales"]
+    before, after = (
+        [
+            header,
+            *([p, date(year, 1, n + 1), n * 10 + year] for n, p in enumerate(PLACES)),
+        ]
+        for year in (2023, 2024)
+    )
+    after = [[row[0], row[2], row[1]] for row in after]
+    code = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path)
+    return pd.DataFrame({"place": df.iloc[:, 0], "day": df.iloc[:, 1].astype(str)})
+"""
+
+    assert check(code, before, before).verdict is Verdict.NOT_AFFECTED
+    assert check(code, before, after).verdict is Verdict.AFFECTED
+
+
+@pytest.mark.parametrize(
+    "reading",
+    [
+        'pd.read_excel(path, usecols="A:B")',
+        "pd.read_excel(path, usecols=[0, 1], dtype={0: str})",
+        "pd.ExcelFile(path).parse(0)",
+        'pd.read_excel(open(path, "rb"))',
+        'pd.read_excel(path, sheet_name=None)["Data"]',
+        'pd.read_excel(path, engine="openpyxl", nrows=100)',
+    ],
+)
+def test_other_ways_to_read(check, reading):
+    code = BY_PLACE.replace("pd.read_excel(path)", reading)
+    before = make_rows()
+
+    assert check(code, before, make_rows(more=7)).verdict is Verdict.NOT_AFFECTED
+    moved = move_sales(make_rows(more=7))
+    assert check(code, before, moved).verdict is Verdict.AFFECTED
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "df[df.iloc[:, 1].notna()]",
+        "df[df.iloc[:, 1] > 0]",
+        "df.sort_values(df.columns[1])",
+        "df.nlargest(3, df.columns[1])",
+        "df.drop_duplicates(subset=[df.columns[1]])",
+        "df[~df.iloc[:, 1].duplicated()]",
+    ],
+)
+def test_a_column_that_is_used_and_is_not_in_the_table(check, use):
+    """Its figures are not in the table: only which rows it has, or their order."""
+    code = f"""
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path)
+    df = {use}
+    return pd.DataFrame({{"place": list(df["Department"])}})
+"""
+    before = make_rows()
+    after = [
+        [row[0], "Other" if not n else 100 - n, *row[1:]]
+        for n, row in enumerate(make_rows(more=7))
+    ]
+
+    assert check(code, before, make_rows(more=7)).verdict is Verdict.NOT_AFFECTED
+    assert check(code, before, after).verdict is Verdict.AFFECTED
+
+
+def test_a_script_with_another_file_and_the_year_of_the_name(check, tmp_path):
+    (tmp_path / "helper_of_test.py").write_text("SHEET = 'Data'\n")
+    code = """
+from pathlib import Path
+
+import pandas as pd
+from helper_of_test import SHEET
+
+
+def transform(path):
+    print("this does not break the answer")
+    df = pd.read_excel(path, sheet_name=SHEET)
+    df["year"] = int(Path(path).stem)
+    return df[["Department", "Sales", "year"]]
+"""
+
+    result = check(code, make_rows(), make_rows(more=7))
+
+    assert result.verdict is Verdict.NOT_AFFECTED, result
+
+
+@pytest.mark.parametrize(
+    ("body", "problem"),
+    [
+        (
+            "return pd.read_excel(path)['Other']",
+            "does not work with the file of before",
+        ),
+        ("return 5", "returned int"),
+        (
+            "import random; df = pd.read_excel(path); df['x'] = random.random();"
+            " return df",
+            "another table each time",
+        ),
+        ("return pd.DataFrame({'a': [1]})", "did not read the file with pandas"),
+        ("pd.read_excel(path); return pd.DataFrame({'a': [1]})", "is the same with"),
+        (
+            "import openpyxl; s = openpyxl.load_workbook(path).active;"
+            " return pd.DataFrame(list(s.values))",
+            "did not read the file with pandas",
+        ),
+        ("import os; os._exit(3)", "ended all the program"),
+    ],
+)
+def test_what_cannot_be_checked_is_not_sure(check, body, problem):
+    code = f"import pandas as pd\n\n\ndef transform(path):\n    {body}\n"
+
+    result = check(code, make_rows(), make_rows(more=7))
+
+    assert result.verdict is Verdict.NOT_SURE
+    assert problem in result.problem
+
+
+@pytest.mark.parametrize("code", ["def transform(:", "x = 1", "import nothing_like_it"])
+def test_a_script_that_cannot_start(check, code):
+    result = check(code, make_rows(), make_rows())
+
+    assert result.verdict is Verdict.NOT_SURE
+    assert result.problem
+    if "nothing_like_it" in code:
+        assert sys.executable in result.problem
+
+
+def test_it_changes_and_saves_nothing(check, tmp_path):
+    check(BY_NAME, make_rows(), make_rows(more=7))
+    before = {path: path.read_bytes() for path in tmp_path.iterdir()}
+
+    result = check_script(*(tmp_path / n for n in ("transform.py", *_FILES)))
+
+    assert result.runs > 5
+    assert {path: path.read_bytes() for path in tmp_path.iterdir()} == before
+
+
+_FILES = "2023.xlsx", "2024.xlsx"
+
+
+def test_the_command(check, tmp_path):
+    check(BY_NAME, make_rows(), make_rows(["Dept.", "Sales", "Cost"], more=7))
+    script, before, after = (str(tmp_path / name) for name in ("transform.py", *_FILES))
+    command = ["check", script, "--before", before, "--after"]
+
+    broken = CliRunner().invoke(app, [*command, after, "--ai"])
+    same = CliRunner().invoke(app, [*command, before, "--json"])
+    people = CliRunner().invoke(app, [*command, after])
+
+    assert broken.exit_code == people.exit_code == 1
+    assert "it stops" in broken.output and "Lines 7 and 8" in broken.output
+    assert same.exit_code == 0
+    assert json.loads(same.output)["verdict"] == "not affected"
+    assert "Clear: there is one way to repair it." in people.output
+
+
+def test_the_time_has_a_limit(tmp_path):
+    script = tmp_path / "transform.py"
+    script.write_text("def transform(path):\n    while True: pass\n")
+    file = tmp_path / "2023.xlsx"
+    write(file, make_rows())
+
+    result = check_script(script, file, file, timeout=1)
+
+    assert result.verdict is Verdict.NOT_SURE
+    assert "stopped after 1 seconds" in result.problem
+
+
+def test_the_lines_of_a_script():
+    usage = read_usage('"""Sales"""\nx = df["Sales"]\ny = df.iloc[:, 3]\nz = "A:F"\n')
+
+    assert usage.texts["Sales"] == {2}
+    assert usage.numbers[3] == {3}
+
+
+def test_pandas_is_not_needed_to_start():
+    code = "import sys, xltidy.cli; print('pandas' in sys.modules)"
+
+    output = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert output.stdout.strip() == "False"

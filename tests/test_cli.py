@@ -31,24 +31,30 @@ def test_help_lists_the_commands():
 
     assert "inspect" in text
     assert "compare" in text
+    assert "check" in text
 
 
-@pytest.mark.parametrize("command", [None, "inspect", "compare"])
+@pytest.mark.parametrize("command", [None, "inspect", "compare", "check"])
 def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, command):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "reports").mkdir()
     for name in ("2023.xlsx", "2024.xlsx", "reports/2023.xlsx", "reports/2024.xlsx"):
         shutil.copy(xlsx_file, tmp_path / name)
+    script = (
+        "import pandas\n\n\ndef transform(path):\n    return pandas.read_excel(path)"
+    )
+    (tmp_path / "transform.py").write_text(script)
     text = read_help(command) if command else read_help()
     title = "Examples:" if command else "How to use it:"
     lines = text.partition(title)[2].splitlines()
     examples = [line[line.index("xltidy ") :] for line in lines if "xltidy " in line]
 
-    assert len(examples) >= 2
+    assert examples
     for example in examples:
         outcome = runner.invoke(app, shlex.split(example)[1:])
-        # 2 is the exit code for a command that is not understood.
-        assert outcome.exit_code != 2, (example, outcome.output)
+        # A command that is not understood says how to use it.
+        is_wrong = outcome.exit_code == 2 and "Usage:" in outcome.output
+        assert not is_wrong, (example, outcome.output)
 
 
 def test_inspect_prints_a_summary(xlsx_file):
