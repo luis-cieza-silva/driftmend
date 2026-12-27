@@ -36,6 +36,13 @@ def tell(run: Run) -> list[Line]:
     if details and details[0].text:
         lines.append(Line(""))
     lines += details
+    if run.left_out_index and run.outcome in (Outcome.FIRST, Outcome.ACCEPTED):
+        some = ", ".join(map(str, run.left_out_index))
+        lines += [
+            Line(""),
+            Line(f"The numbers of the rows are not in the table: {some}..."),
+            Line("If they are data, such as years, end with .reset_index().", 1),
+        ]
     if what := _tell_what_to_do(run):
         lines += [Line(""), *what]
     return lines
@@ -63,7 +70,12 @@ def _tell_earlier(run: Run) -> list[Line]:
     lines = []
     if run.earlier:
         text = f"{_count(run.earlier, 'file')} of before read well. Review the tables:"
-        lines += [Line(""), Line(text), Line(f"{_shorten(run.folder)}/forms", 1)]
+        lines += [
+            Line(""),
+            Line(text),
+            Line(f"{_shorten(run.folder)}/forms", 1),
+            Line(f"First {run.first_earlier}: the others are compared with it.", 1),
+        ]
     if run.left_out:
         lines += [Line(""), Line("Files of before that were not kept", style="bold")]
         lines += [Line(f"{name}: {why}", 1) for name, why in run.left_out]

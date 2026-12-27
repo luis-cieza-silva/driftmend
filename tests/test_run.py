@@ -7,6 +7,7 @@ from xltidy.check import Verdict
 from xltidy.cli import app
 from xltidy.outcome import Outcome
 from xltidy.run import StateError, accept, find_difference, run_script
+from xltidy.run_view import render
 from xltidy.state import State
 
 from .scripts import BY_NAME, BY_PLACE, PLACES, make_rows, move_sales, write
@@ -216,8 +217,22 @@ def test_a_folder_of_earlier_years(report):
     assert run.earlier == 3
     assert [name for name, _ in run.left_out] == ["2021.xlsx"]
     forms = State(report.script).list_forms()
-    assert [form.example.file.name for form in forms] == ["2019.xlsx", "2022.xlsx"]
-    assert [form.last.file.name for form in forms] == ["2020.xlsx", "2023.xlsx"]
+    assert [form.example.file.name for form in forms] == ["2022.xlsx", "2020.xlsx"]
+    assert [form.last.file.name for form in forms] == ["2023.xlsx", "2020.xlsx"]
+
+
+def test_an_earlier_year_that_the_script_reads_badly(report):
+    """The script is for the newest ones. The oldest one is not the base."""
+    report.edit(BY_PLACE.replace("df.iloc[:, 1]", "df.iloc[:, 2]"))
+    report.write(2019, make_rows(more=1), folder="old")
+    new = move_sales(make_rows(more=2))
+    report.write(2020, new, folder="old")
+
+    run = report.run(2021, new, earlier=report.folder / "old")
+
+    assert run.outcome is Outcome.DELIVERED
+    assert (run.earlier, run.first_earlier) == (1, "2020.xlsx")
+    assert [name for name, _ in run.left_out] == ["2019.xlsx"]
 
 
 def test_two_scripts_in_a_folder(report):
@@ -256,6 +271,19 @@ def test_the_table_has_no_row_numbers_and_keeps_the_names(report):
 
     assert tables[0][0] == tables[1][0] == "Department,Sales"
     assert tables[0][1] == "Ucayali,90"
+
+
+def test_numbers_that_are_left_out_of_the_table_are_said(report):
+    """They can be the number of each row, or the years of a table that was turned."""
+    turned = 'pd.DataFrame({"Sales": list(df["Sales"][:2])}, index=[2021, 2022])'
+    code = BY_NAME.replace('df.groupby("Department", as_index=False).sum()', turned)
+    report.edit(code)
+
+    run = report.run(2022, make_rows())
+
+    assert run.outcome is Outcome.FIRST
+    assert "2021, 2022" in render(run)
+    assert "reset_index" in render(run)
 
 
 def test_a_file_that_is_not_excel(report):

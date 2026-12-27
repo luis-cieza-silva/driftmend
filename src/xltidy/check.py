@@ -90,6 +90,8 @@ class Made:
 
     table: bytes | None = None
     error: ScriptError | None = None
+    # The first values of an index that has no name and is not in the table.
+    left_out: tuple[int, ...] = ()
 
 
 @dataclass(slots=True)
@@ -142,9 +144,10 @@ def _name_tables(examples: Sequence[Path]) -> list[str]:
 
 def _read_made(name: str, answer: dict, tables: dict[str, bytes]) -> Made:
     # If the script could not start, it is the same error for all.
-    error = answer["tables"].get(name, answer.get("problem"))
+    result = answer["tables"].get(name, {"error": answer.get("problem")})
+    error = result["error"]
     if name in tables and not error:
-        return Made(tables[name])
+        return Made(tables[name], left_out=tuple(result["left_out"]))
     return Made(error=_read_error(error) if error else None)
 
 
@@ -468,10 +471,8 @@ class _Columns:
         If the new name was already in the file before, it can be there for another one.
         """
         old = {column.exact_key for column in self._sheet.before.columns}
-        return bool(
-            pair.after.exact_key not in old
-            and self._usage.find_name(pair.before)
-            and self._usage.find_name(pair.after)
+        return pair.after.exact_key not in old and self._usage.tells_apart(
+            pair.before, pair.after
         )
 
     def _is_named(self, column: Column) -> bool:

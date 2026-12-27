@@ -94,6 +94,27 @@ def test_a_script_written_for_both_names(check):
     assert any("the script has both names" in text for text in result.harmless)
 
 
+@pytest.mark.parametrize(
+    "code",
+    [
+        BY_PLACE.replace("(path)\n", "(path, header=1)\n").replace("sales", "Total"),
+        BY_NAME.replace('sheet_name="Data"', "header=1").replace("Sales", "Total"),
+    ],
+)
+def test_the_last_line_of_a_name_does_not_say_which_one_it_is(check, code):
+    """The script says "Total", and that is the end of both names."""
+
+    def make_report(top, more=0):
+        header = ["Department", "Total", "Cost"]
+        return [[None, top, "Other"], *make_rows(header, more=more)]
+
+    result = check(
+        code, make_report("Current dollars"), make_report("Constant dollars", more=7)
+    )
+
+    assert result.verdict is not Verdict.NOT_AFFECTED
+
+
 def test_a_column_that_moved_only_affects_who_reads_by_place(check):
     before, after = make_rows(), move_sales(make_rows(more=7))
 

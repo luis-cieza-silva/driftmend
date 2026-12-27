@@ -205,14 +205,19 @@ def _name_index(table) -> list[str]:
     ]
 
 
-def _save_table(table, path: str) -> None:
-    """Save it as CSV, with its index only if it says something."""
+def _save_table(table, path: str) -> list[int]:
+    """Save it as CSV, with its index only if it says something.
+
+    Return the first values of the index that was left out, if it is not 0, 1, 2...
+    """
     index = table.index
     # What is left after choosing or sorting rows: the number of each one.
     is_number = index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
     if not is_number:
         table = table.reset_index(allow_duplicates=True, names=_name_index(table))
     table.to_csv(path, index=False, lineterminator="\n")
+    is_plain = list(index) == list(range(len(index)))
+    return [int(n) for n in index[:3]] if is_number and not is_plain else []
 
 
 def _describe(error: BaseException, line: int | None) -> dict:
@@ -374,10 +379,10 @@ def examine(request: dict) -> dict:
         for name, (file, path) in request["tables"].items():
             try:
                 table = script.make_table(file)
-                _save_table(table, path)
-                answer["tables"][name] = None
+                left_out = _save_table(table, path)
+                answer["tables"][name] = {"error": None, "left_out": left_out}
             except (Exception, SystemExit) as error:
-                answer["tables"][name] = script.describe(error)
+                answer["tables"][name] = {"error": script.describe(error)}
             else:
                 plain = table if name == "after" else plain
         workbooks.install()

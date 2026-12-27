@@ -9,7 +9,7 @@ import hashlib
 import io
 import math
 import time
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from itertools import zip_longest
 from pathlib import Path
@@ -63,7 +63,7 @@ def run_script(
     )
     runner = _Runner(script, state, run.number, timeout)
     if earlier:
-        run.earlier, run.left_out = runner.learn(earlier, file)
+        runner.learn(run, earlier, file)
     runner.decide(run, file, accept_doubts)
     run.seconds = round(time.monotonic() - start, 1)
     _save(state, run)
@@ -108,6 +108,7 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
         str(out),
         rows=_count_rows(table),
         is_new_form=data["form"] is None,
+        left_out_index=tuple(data["left_out_index"]),
         has_table=True,
         when=_now(),
         script_hash=data["script_hash"],
@@ -138,6 +139,7 @@ class _Runner:
         run.has_table = table is not None
         run.rows = _count_rows(table) if table is not None else None
         run.is_new_form = not is_same
+        run.left_out_index = review.after.left_out
         is_good = review.check.verdict is Verdict.NOT_AFFECTED and not run.broken
         with_doubts = (
             accept_doubts
@@ -149,6 +151,7 @@ class _Runner:
                 "script_hash": run.script_hash,
                 "out": run.out,
                 "form": near.number if near and is_same else None,
+                "left_out_index": run.left_out_index,
                 "has_failed_examples": any(b.error for b in run.broken),
             }
             self._state.set_pending(file, table, others, data)
@@ -162,33 +165,38 @@ class _Runner:
         write_whole(Path(run.out), table)
         self._state.clear_pending()
 
-    def learn(self, folder: Path, new: Path) -> tuple[int, list[tuple[str, str]]]:
-        """Keep an example of each form of the files of before, in their order."""
+    def learn(self, run: Run, folder: Path, new: Path) -> None:
+        """Keep an example of each form of the files of before.
+
+        It goes from the newest to the oldest, because the script was written for the
+        newest ones. With an old one first, a wrong table would be the base.
+        """
         paths = [p for p in find_files([folder]) if p.resolve() != new.resolve()]
-        is_start = not self._state.list_forms()
-        good, left_out = 0, []
-        for path, problem in _sort(paths):
-            if problem:
-                left_out.append((path.name, problem))
-                continue
-            forms = self._state.list_forms()
+        files = _sort(paths)
+        run.left_out = [(path.name, problem) for path, problem in files if problem]
+        # The file of each form to compare with: the one of the year after.
+        nearest: dict[int, Path] = {}
+        for path in [path for path, problem in files if not problem][::-1]:
+            forms = [
+                replace(form, last=replace(form.last, file=nearest[form.number]))
+                if form.number in nearest
+                else form
+                for form in self._state.list_forms()
+            ]
             near, is_same = _find_nearest(forms, path)
             review = self._review(near.last.file if near else path, path, forms)
             broken, _ = _find_broken(forms, review.examples)
             table = review.after.table
-            if (
-                table is None
-                or broken
-                or review.check.verdict is not Verdict.NOT_AFFECTED
-            ):
-                left_out.append((path.name, _explain(review)))
+            is_good = review.check.verdict is Verdict.NOT_AFFECTED and not broken
+            if table is None or not is_good:
+                run.left_out.append((path.name, _explain(review)))
                 continue
-            good += 1
-            if not is_same:
-                self._keep(path, table, None)
-            elif is_start:
-                self._keep(path, table, near)
-        return good, left_out
+            run.earlier += 1
+            run.first_earlier = run.first_earlier or path.name
+            if is_same:
+                nearest[near.number] = path
+            else:
+                nearest[self._keep(path, table, None)] = path
 
     def _review(self, before: Path, after: Path, forms: list[KnownForm]) -> Review:
         examples = [form.example.file for form in forms]
@@ -196,11 +204,12 @@ class _Runner:
             self._script, before, after, examples, timeout=self._timeout
         )
 
-    def _keep(self, file: Path, table: bytes, form: KnownForm | None) -> None:
+    def _keep(self, file: Path, table: bytes, form: KnownForm | None) -> int:
         number = (
             form.number if form else self._state.add_form(self._number, file, table)
         )
         self._state.set_last(number, self._number, file)
+        return number
 
 
 def _find_nearest(forms: list[KnownForm], file: Path) -> tuple[KnownForm | None, bool]:
