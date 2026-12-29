@@ -15,6 +15,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from driftmend._dates import hide_years, shorten_school_years
+from driftmend._figures import COMMA, PERIOD, read_figure
 from driftmend._local import run_locally
 from driftmend._process import RunError, clean
 from driftmend.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
@@ -29,6 +30,7 @@ _WHOLE = ["*"]
 # Cells that are named. Of the others, only how many.
 _MAX_CELLS = 5
 _SIDES = "start", "end"
+_MARKS = {COMMA: "comma", PERIOD: "period"}
 
 
 class Verdict(StrEnum):
@@ -341,7 +343,7 @@ class _Judge:
             self._add(Kind.UNIT, text)
         self._review_letters(sheet, used, read)
         misread = read["misread"] if read else self._misread.get(now, {})
-        self._review_figures(sheet, used["misread"], misread)
+        self._review_figures(sheet, used, misread)
         _Columns(self, sheet, used, read).review()
 
     def _review_letters(
@@ -371,30 +373,44 @@ class _Judge:
             text = tell_damaged(sheet.damaged)
             self.harmless.append(f"{text} The script does not use that column.")
 
-    def _review_figures(self, sheet: SheetChange, before: dict, now: dict) -> None:
+    def _review_figures(self, sheet: SheetChange, used: dict, now: dict) -> None:
         """Look for the figures saved as text that the script leaves out or reads badly.
 
         If it was already so in the file before, that table was taken as a good one.
         """
         pairs = {pair.after.index: pair.before for pair in sheet.pairs}
-        for index, rows in now.items():
+        for index, found in now.items():
             column = pairs.get(int(index))
-            if column and str(column.index) in before:
+            old = used["marks"].get(str(column.index)) if column else None
+            mark, taken = found["mark"], found["taken"]
+            if column and str(column.index) in used["misread"] and old == mark:
                 continue
-            cells = [f"{_letter(int(index))}{row}" for row in rows[:_MAX_CELLS]]
-            if more := len(rows) - len(cells):
-                cells.append(f"{more:,} more")
-            *first, last = cells
-            where = f"{', '.join(first)} and {last}" if first else last
+            if taken and (mark == old or (taken == old and taken not in mark)):
+                # They are written as before, or what they have only is of thousands.
+                continue
             name = _quote(column) if column else f"column {_letter(int(index))}"
-            is_one = len(rows) == 1
-            text = (
-                f"In {name}, {len(rows):,} figure{' is' if is_one else 's are'} saved "
-                f"as text ({where}), and the script does not read "
-                f"{'it as a number' if is_one else 'them as numbers'}."
-            )
+            text = f"In {name}, {_tell_figures(int(index), found['rows'])}"
+            example = found["example"]
+            if taken:
+                ways = {read_figure(example, some) for some in _MARKS}
+                text += (
+                    f' with only one mark, such as "{example}". It cannot be known if '
+                    f"it is {max(ways):g} or {min(ways):g}, and the script takes "
+                    f"{read_figure(example, taken):g}."
+                )
+            else:
+                is_one = len(found["rows"]) == 1
+                wrong = f"read {'it as a number' if is_one else 'them as numbers'}"
+                is_other = mark in _MARKS and old in _MARKS and mark != old
+                if is_other:
+                    wrong = "read them well"
+                text += f", and the script does not {wrong}."
+                if mark == COMMA:
+                    text += f' Their decimal mark is the comma, as in "{example}".'
+                if is_other:
+                    text += f" In the file before it was the {_MARKS[old]}."
             lines = self._usage.find_name(column) if column else ()
-            self._add(Kind.TEXT, text, lines)
+            self._add(Kind.TEXT, text, lines, is_sure=not taken)
 
     def _is_only_sheet(self, sheet: SheetChange) -> bool:
         """Tell whether no other new sheet has the same columns."""
@@ -750,6 +766,17 @@ def _tell_texts(pair: Pair) -> str:
     if not pair.texts:
         return ""
     return f" ({pair.texts.count:,} of {pair.texts.total:,} texts are the same)"
+
+
+def _tell_figures(index: int, rows: list[int]) -> str:
+    """Return how many are saved as text, and where the first ones are."""
+    cells = [f"{_letter(index)}{row}" for row in rows[:_MAX_CELLS]]
+    if more := len(rows) - len(cells):
+        cells.append(f"{more:,} more")
+    *first, last = cells
+    where = f"{', '.join(first)} and {last}" if first else last
+    count = f"{len(rows):,} figure{' is' if len(rows) == 1 else 's are'}"
+    return f"{count} saved as text ({where})"
 
 
 def _quote(column: Column) -> str:

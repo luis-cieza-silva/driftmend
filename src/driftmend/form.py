@@ -22,6 +22,7 @@ from driftmend._dates import (
     is_period,
     simplify_letters,
 )
+from driftmend._figures import is_marked_figure
 from driftmend._shared import find_covered, undo_wrong_encoding
 from driftmend._units import find_unit_phrase, find_unit_scale
 from driftmend.book import CellType, Range, Sheet
@@ -278,14 +279,19 @@ def describe(sheet: Sheet) -> Form | None:
 
 
 def _find_texts(cells: _Cells, data: list[int]) -> dict[int, frozenset[str]]:
-    """Return what the columns of texts say, to know them if their name changes."""
+    """Return what the columns of texts say, to know them if their name changes.
+
+    A figure saved as text, such as "1,234.56", is another one each time.
+    """
     found, others = defaultdict(set), Counter()
     count = Counter()
     for row in data:
         for column, value in cells.rows[row].items():
             text = (
                 simplify(_FOOTNOTE.sub("", value))
-                if isinstance(value, str) and not is_mark(value)
+                if isinstance(value, str)
+                and not is_mark(value)
+                and not is_marked_figure(value)
                 else ""
             )
             if text:
