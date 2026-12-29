@@ -7,11 +7,11 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy._shared import find_divisor
-from xltidy.book import Range
-from xltidy.inspection import summarize
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend._shared import find_divisor
+from driftmend.book import Range
+from driftmend.inspection import summarize
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 
 @pytest.fixture

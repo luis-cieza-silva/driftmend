@@ -7,7 +7,7 @@ from enum import StrEnum
 
 from openpyxl.utils import get_column_letter, range_boundaries
 
-from xltidy.detect import FileType
+from driftmend.detect import FileType
 
 _RANGE = re.compile(r"[A-Z]{1,3}[1-9][0-9]{0,6}(:[A-Z]{1,3}[1-9][0-9]{0,6})?")
 
@@ -22,8 +22,8 @@ class EncryptedError(ReadError):
     def __init__(self, name: str):
         # Excel tries a password of its own first, so some files open without asking.
         super().__init__(
-            f"{name} is encrypted, and xltidy cannot open it. Open it in Excel, remove "
-            "the password and save a copy as .xlsx. The password is in File > Info > "
+            f"{name} is encrypted, and driftmend cannot open it. Open it in Excel, "
+            "remove the password and save a copy as .xlsx. The password is in File > Info > "
             "Protect Workbook > Encrypt with Password on Windows, and in File > "
             "Passwords on a Mac. If Excel does not ask for a password, turn off "
             "Review > Protect Workbook before saving the copy."

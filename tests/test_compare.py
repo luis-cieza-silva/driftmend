@@ -5,13 +5,13 @@ import pytest
 from openpyxl import Workbook
 from typer.testing import CliRunner
 
-from xltidy._dates import find_latest_year_month, hide_periods, hide_years
-from xltidy._units import find_unit_phrase
-from xltidy.cli import app
-from xltidy.compare import Doubt, compare_files, find_files
-from xltidy.compare_view import as_data, render
-from xltidy.form import describe, is_damaged, repair_letters
-from xltidy.read import read_book
+from driftmend._dates import find_latest_year_month, hide_periods, hide_years
+from driftmend._units import find_unit_phrase
+from driftmend.cli import app
+from driftmend.compare import Doubt, compare_files, find_files
+from driftmend.compare_view import as_data, render
+from driftmend.form import describe, is_damaged, repair_letters
+from driftmend.read import read_book
 
 BANKS = ["North", "South", "East"]
 

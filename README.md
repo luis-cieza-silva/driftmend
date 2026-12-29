@@ -1,6 +1,6 @@
-# xltidy
+# driftmend
 
-A script reads an Excel report that comes out every month or every year. One day the report changes, and the script fails, or takes other figures without an error. xltidy finds what changed.
+A script reads an Excel report that comes out every month or every year. One day the report changes, and the script fails, or takes other figures without an error. driftmend finds what changed.
 
 - `compare` says which files of a report changed their form, and what changed.
 - `check` says if what changed affects your script, and in which line.
@@ -16,8 +16,8 @@ It works in the terminal, for people, for programs and for AI agents. It does no
 A report that comes out every month or every year sometimes changes: a new column moves the others, a name is not the same, or the unit is another one. A script or a formula that worked then fails, or takes other figures without an error.
 
 ```
-xltidy compare reports/
-xltidy compare 2023.xlsx 2024.xlsx
+driftmend compare reports/
+driftmend compare 2023.xlsx 2024.xlsx
 ```
 
 Give it versions of the same report, as you download them, before cleaning them. It does not compare a file with its clean table.
@@ -65,7 +65,7 @@ The exit code is 0 if all the files have the same form, 1 if something changed, 
 ## Check if a change affects your script
 
 ```
-xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+driftmend check transform.py --before 2023.xlsx --after 2024.xlsx
 ```
 
 `--before` is a file that the script reads well, and `--after` is the new one. The script needs a function `transform(path)` that reads one Excel file with pandas and returns a DataFrame:
@@ -95,7 +95,7 @@ It changed, and does not affect it
 It also finds the change that gives a wrong table without an error, such as a script that takes the third column when the third one is now another. To know it, `check` runs the script many times with one column changed in memory, and sees if the table changes. So:
 
 - **`transform` has to do nothing else.** If it also saves in a database, that happens too. It runs in this computer with your permissions, without your environment variables.
-- **pandas and what the script needs have to be installed** in the same Python as xltidy.
+- **pandas and what the script needs have to be installed** in the same Python as driftmend.
 - **It never says that all is well if it could not check it**, for example if the script reads the file without pandas.
 - **Figures that are saved as text:** if the new file has some and the script leaves them out or reads them badly, it says in which cells they are. If the script reads them well, it says nothing.
 - **It does not review the values.** If "Lima" is now "LIMA" and the script looks for "Lima", it may not see it.
@@ -107,13 +107,13 @@ The exit code is 0 if the change does not affect the script, 1 if it does, and 2
 `run` is for a script that nobody watches, such as one in a cron:
 
 ```
-xltidy run transform.py 2024.xlsx --out table.csv
+driftmend run transform.py 2024.xlsx --out table.csv
 ```
 
 It does the same as `check`, against the last file that was read well. If all is well, it writes the table. If not, it stops with an error, says why, and leaves `table.csv` as it was. So the next step only happens with a good table:
 
 ```
-xltidy run transform.py new.xlsx --out table.csv && python load.py
+driftmend run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
@@ -129,26 +129,26 @@ What affects it
 What to do
   If the warning is right, correct the script and use run again.
   If the table is right, use accept. The table is in:
-    .xltidy/transform.py/pending/table.csv
+    .driftmend/transform.py/pending/table.csv
 ```
 
 - **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
 - **The first table is the base.** Review it, because the next files are compared with that one.
-- **`xltidy accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
+- **`driftmend accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
 - **`--earlier reports/`** gives it the files of other years at the start. It goes from the newest to the oldest, keeps those that the script reads well and says why it left out the others.
 - **It does not review the values**, as `check` does not. If "Lima" is now "LIMA", those rows can be missing without a warning.
 - **`--accept-doubts`** delivers the table also if it is not sure. If it is sure that something is wrong, it always stops.
-- **`xltidy history transform.py`** lists the runs, and `xltidy show transform.py 12` shows what one of them said.
+- **`driftmend history transform.py`** lists the runs, and `driftmend show transform.py 12` shows what one of them said.
 
-All is kept in `.xltidy/`, next to the script, with copies of the Excel files. It has its own `.gitignore`, so it does not go to Git. Use `--state` to keep it in another folder. In a server, that folder has to stay between runs.
+All is kept in `.driftmend/`, next to the script, with copies of the Excel files. It has its own `.gitignore`, so it does not go to Git. Use `--state` to keep it in another folder. In a server, that folder has to stay between runs.
 
 The exit code is 0 if the table was delivered, 1 if it stopped because it would be wrong, and 2 if it is not sure. The table is always CSV.
 
 ## Inspect a file
 
 ```
-xltidy inspect report.xlsx
+driftmend inspect report.xlsx
 ```
 
 Shows the sheets of an `.xlsx` or `.xls` file, the first and last rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
@@ -158,9 +158,9 @@ If a sheet has a print area, `inspect` takes those rows from its columns and say
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
 ```
-xltidy inspect report.xlsx --list-sheets
-xltidy inspect report.xlsx --sheet "Table 1"
-xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40
+driftmend inspect report.xlsx --list-sheets
+driftmend inspect report.xlsx --sheet "Table 1"
+driftmend inspect report.xlsx --sheet "Table 1" --range A1:F40
 ```
 
 `--sheet` takes a name or a position, counting hidden sheets: `1` or `sheet1` is the first, and `-1` or `sheet-1` is the last. If a sheet has a name such as `2005`, the name wins.
@@ -170,8 +170,8 @@ It shows up to 1,000 cells, or fewer if they are long, and says how to see the r
 Reports often repeat a table in many sheets, such as one for each year. `inspect` says which sheets have the same layout, and this shows only what changes between them:
 
 ```
-xltidy inspect report.xlsx --differences
-xltidy inspect report.xlsx --differences --sheet "Table 2"
+driftmend inspect report.xlsx --differences
+driftmend inspect report.xlsx --differences --sheet "Table 2"
 ```
 
 It shows the titles, units, labels, periods, formats and hidden or merged cells that are not the same. Of the figures, it only says in which ranges they change. What it does not mention is the same in both sheets, and if something does not fit, it says it and how to see it. Two sheets have the same layout if up to about a quarter of the content changes, without counting the figures, and each cell is compared with the one in the same place: if a sheet has one more row in the middle, everything below counts as a change.
@@ -183,15 +183,15 @@ Both commands read `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or
 By default, both commands print a view for people: it shortens texts, rounds long numbers and leaves out details. An AI agent should add `--ai`:
 
 ```
-xltidy inspect report.xlsx --ai
-xltidy compare reports/ --ai
+driftmend inspect report.xlsx --ai
+driftmend compare reports/ --ai
 ```
 
 With `inspect`, it prints exact values in plain text, with the format of each cell. If a row has many numbers together, it shows only the first and the last one and says how many there are. Add `--all-numbers` to see them all. The summary has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, both commands also have `--json`.
 
 ## Earlier versions
 
-xltidy used to turn an Excel file into tables with a recipe, using the command `convert` and another `check`. They are not part of it any more. The last version with them is in the tag [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).
+driftmend used to turn an Excel file into tables with a recipe, using the command `convert` and another `check`. They are not part of it any more. The last version with them is in the tag [`recipes-final`](https://github.com/luis-cieza-silva/driftmend/tree/recipes-final).
 
 ## License
 
@@ -199,7 +199,7 @@ xltidy used to turn an Excel file into tables with a recipe, using the command `
 
 ## Español
 
-Un script lee un reporte en Excel que sale cada mes o cada año. Un día el reporte cambia, y el script falla o toma otras cifras sin ningún error. xltidy encuentra qué cambió.
+Un script lee un reporte en Excel que sale cada mes o cada año. Un día el reporte cambia, y el script falla o toma otras cifras sin ningún error. driftmend encuentra qué cambió.
 
 - `compare` dice qué archivos de un reporte cambiaron de forma y qué cambió.
 - `check` dice si lo que cambió afecta a tu script y en qué línea.
@@ -213,8 +213,8 @@ Funciona en la terminal, para personas, programas y agentes de IA. No modifica t
 ### Comparar los archivos de un reporte
 
 ```
-xltidy compare reportes/
-xltidy compare 2023.xlsx 2024.xlsx
+driftmend compare reportes/
+driftmend compare 2023.xlsx 2024.xlsx
 ```
 
 Dale versiones del mismo reporte, tal como las descargas, antes de limpiarlas. No compara un archivo con su tabla limpia.
@@ -232,7 +232,7 @@ El código de salida es 0 si todos tienen la misma forma, 1 si algo cambió y 2 
 ### Revisar si un cambio afecta a tu script
 
 ```
-xltidy check transformar.py --before 2023.xlsx --after 2024.xlsx
+driftmend check transformar.py --before 2023.xlsx --after 2024.xlsx
 ```
 
 `--before` es un archivo que el script lee bien y `--after` es el nuevo. El script necesita una función `transform(path)` que lea un Excel con pandas y devuelva un DataFrame. `check` dice si el cambio lo afecta, en qué línea y si el arreglo es claro. También encuentra el cambio que da una tabla equivocada sin ningún error, como cuando el script toma la tercera columna y ahora la tercera es otra.
@@ -240,7 +240,7 @@ xltidy check transformar.py --before 2023.xlsx --after 2024.xlsx
 Para saberlo, ejecuta el script muchas veces con una columna cambiada en memoria y mira si la tabla cambia. Por eso:
 
 - **`transform` no debe hacer nada más.** Si también guarda en una base de datos, eso ocurre. Se ejecuta en tu computadora con tus permisos, sin tus variables de entorno.
-- **pandas y lo que necesite el script deben estar instalados** en el mismo Python que xltidy.
+- **pandas y lo que necesite el script deben estar instalados** en el mismo Python que driftmend.
 - **Nunca dice que todo está bien si no lo pudo revisar**, por ejemplo si el script lee el archivo sin pandas.
 - **Cifras guardadas como texto:** si el archivo nuevo tiene algunas y el script las pierde o las lee mal, dice en qué celdas están. Si las lee bien, no avisa.
 - **No revisa los valores.** Si «Lima» ahora es «LIMA» y el script busca «Lima», puede no verlo.
@@ -252,29 +252,29 @@ El código de salida es 0 si el cambio no afecta al script, 1 si lo afecta y 2 s
 `run` es para un script que nadie vigila, como uno en un cron:
 
 ```
-xltidy run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
+driftmend run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
 ```
 
 Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo está bien, escribe la tabla. Si no, se detiene con un error, dice por qué y deja `tabla.csv` como estaba, así que la carga no ocurre.
 
 - **Si se detiene, dice qué tan antigua es la tabla que quedó:** de qué archivo salió, qué día se entregó y cuántas veces se detuvo desde entonces.
 - **La primera tabla es la base.** Revísala, porque los siguientes archivos se comparan con ese.
-- **`xltidy accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
+- **`driftmend accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
 - **El script debe seguir leyendo los archivos anteriores.** `run` guarda un archivo de cada formato con su tabla y prueba el script con todos cada vez. Si lo corriges para el formato nuevo y se daña uno anterior, se detiene y dice cuál.
 - **`--earlier reportes/`** le da los archivos de otros años al inicio. Va del más nuevo al más antiguo, guarda los que el script lee bien y dice por qué dejó fuera a los demás.
 - **No revisa los valores**, igual que `check`. Si «Lima» ahora es «LIMA», esas filas pueden faltar sin aviso.
 - **`--accept-doubts`** entrega la tabla aunque no esté seguro. Si está seguro de que algo está mal, siempre se detiene.
-- **`xltidy history transformar.py`** lista las ejecuciones y `xltidy show transformar.py 12` muestra qué dijo una.
+- **`driftmend history transformar.py`** lista las ejecuciones y `driftmend show transformar.py 12` muestra qué dijo una.
 
-Todo se guarda en `.xltidy/`, junto al script, con copias de los Excel. Tiene su propio `.gitignore`, así que no se sube a Git. Con `--state` se guarda en otra carpeta. En un servidor, esa carpeta debe conservarse entre ejecuciones.
+Todo se guarda en `.driftmend/`, junto al script, con copias de los Excel. Tiene su propio `.gitignore`, así que no se sube a Git. Con `--state` se guarda en otra carpeta. En un servidor, esa carpeta debe conservarse entre ejecuciones.
 
 El código de salida es 0 si entregó la tabla, 1 si se detuvo porque estaría equivocada y 2 si no es seguro. La tabla siempre es CSV.
 
 ### Inspeccionar un archivo
 
 ```
-xltidy inspect reporte.xlsx
-xltidy inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
+driftmend inspect reporte.xlsx
+driftmend inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
 El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras y últimas filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.
@@ -289,4 +289,4 @@ Si una hoja tiene un área de impresión, `inspect` toma esas filas de sus colum
 
 ### Versiones anteriores
 
-Antes, xltidy convertía un Excel en tablas con una receta, con el comando `convert` y otro `check`. Ya no son parte del programa. La última versión que los tiene está en la etiqueta [`recipes-final`](https://github.com/luis-cieza-silva/xltidy/tree/recipes-final).
+Antes, driftmend convertía un Excel en tablas con una receta, con el comando `convert` y otro `check`. Ya no son parte del programa. La última versión que los tiene está en la etiqueta [`recipes-final`](https://github.com/luis-cieza-silva/driftmend/tree/recipes-final).

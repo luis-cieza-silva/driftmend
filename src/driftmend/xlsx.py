@@ -16,14 +16,14 @@ from openpyxl.styles.numbers import BUILTIN_FORMATS, BUILTIN_FORMATS_MAX_SIZE
 from openpyxl.utils import range_boundaries
 from openpyxl.worksheet._reader import WorkSheetParser
 
-from xltidy._shared import (
+from driftmend._shared import (
     add_layout,
     cell_warnings,
     impossible_dates_warnings,
     scaled_numbers_warnings,
     simplify_number,
 )
-from xltidy.book import (
+from driftmend.book import (
     Book,
     BookWarning,
     Cell,
@@ -34,8 +34,8 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
-from xltidy.colors import XlsxColors
-from xltidy.detect import FileType
+from driftmend.colors import XlsxColors
+from driftmend.detect import FileType
 
 _VISIBILITY = {
     "visible": Visibility.VISIBLE,

@@ -2,8 +2,8 @@
 
 from dataclasses import asdict
 
-from xltidy.check import Check, Finding, Verdict
-from xltidy.compare_view import Line
+from driftmend.check import Check, Finding, Verdict
+from driftmend.compare_view import Line
 
 # Changes without an effect that are shown. All of them are in the JSON.
 _MAX_HARMLESS = 8

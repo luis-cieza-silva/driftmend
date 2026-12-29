@@ -4,9 +4,9 @@ import os
 from collections.abc import Sequence
 from dataclasses import asdict
 
-from xltidy.check_view import tell_details
-from xltidy.compare_view import Line
-from xltidy.outcome import BrokenExample, Outcome, Run
+from driftmend.check_view import tell_details
+from driftmend.compare_view import Line
+from driftmend.outcome import BrokenExample, Outcome, Run
 
 
 def render(run: Run) -> str:

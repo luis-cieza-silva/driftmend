@@ -16,14 +16,14 @@ from openpyxl.utils.datetime import CALENDAR_MAC_1904, CALENDAR_WINDOWS_1900, fr
 from xlrd.biffh import unpack_string, unpack_unicode
 from xlrd.compdoc import CompDoc
 
-from xltidy._shared import (
+from driftmend._shared import (
     add_layout,
     cell_warnings,
     impossible_dates_warnings,
     scaled_numbers_warnings,
     simplify_number,
 )
-from xltidy.book import (
+from driftmend.book import (
     Book,
     BookWarning,
     Cell,
@@ -34,8 +34,8 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
-from xltidy.colors import xls_hides_text
-from xltidy.detect import FileType
+from driftmend.colors import xls_hides_text
+from driftmend.detect import FileType
 
 _VISIBILITY = {
     0: Visibility.VISIBLE,

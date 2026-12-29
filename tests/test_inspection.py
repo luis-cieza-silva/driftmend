@@ -4,7 +4,7 @@ from datetime import datetime, time, timedelta
 
 import pytest
 
-from xltidy.book import (
+from driftmend.book import (
     Book,
     BookWarning,
     Cell,
@@ -13,8 +13,8 @@ from xltidy.book import (
     Sheet,
     Visibility,
 )
-from xltidy.detect import FileType
-from xltidy.inspection import (
+from driftmend.detect import FileType
+from driftmend.inspection import (
     RequestError,
     list_sheets,
     render,

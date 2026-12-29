@@ -6,10 +6,10 @@ from datetime import date
 import pytest
 from typer.testing import CliRunner
 
-from xltidy._script import read_figure
-from xltidy.check import Kind, Verdict, check_script
-from xltidy.cli import app
-from xltidy.usage import read_usage
+from driftmend._script import read_figure
+from driftmend.check import Kind, Verdict, check_script
+from driftmend.cli import app
+from driftmend.usage import read_usage
 
 from .scripts import (
     BY_NAME,
@@ -665,7 +665,7 @@ def test_the_lines_of_a_script():
 
 
 def test_pandas_is_not_needed_to_start():
-    code = "import sys, xltidy.cli; print('pandas' in sys.modules)"
+    code = "import sys, driftmend.cli; print('pandas' in sys.modules)"
 
     output = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True

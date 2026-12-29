@@ -4,11 +4,11 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy._shared import find_format_problem, is_invisible
-from xltidy.book import Cell, CellType
-from xltidy.inspection import render, show_cells
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend._shared import find_format_problem, is_invisible
+from driftmend.book import Cell, CellType
+from driftmend.inspection import render, show_cells
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 ALL = {"positive", "negative", "zero", "text"}
 NEVER = float("inf")

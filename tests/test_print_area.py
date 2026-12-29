@@ -7,10 +7,10 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy.book import Range
-from xltidy.inspection import render, summarize
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend.book import Range
+from driftmend.inspection import render, summarize
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 from .sheets import make_sheet
 from .test_human import draw, make_book

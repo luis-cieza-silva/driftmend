@@ -1,6 +1,6 @@
 """What `run` keeps of a script: an example of each form, and a record of each run.
 
-    .xltidy/transform.py/
+    .driftmend/transform.py/
         forms/1/example-0001/file/2019.xlsx   the file whose table was accepted
                             /table.csv        that table
                /last-0004/file/2022.xlsx      the last good file of that form
@@ -18,7 +18,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-FOLDER = ".xltidy"
+FOLDER = ".driftmend"
 _FILE = "file"
 _TABLE = "table.csv"
 _PENDING = "pending.json"

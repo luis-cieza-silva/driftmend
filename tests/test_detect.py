@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from xltidy.detect import FileType, detect_file_type, extension_disagrees
+from driftmend.detect import FileType, detect_file_type, extension_disagrees
 
 from .test_read import make_encrypted_xlsx
 

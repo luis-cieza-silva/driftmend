@@ -1,5 +1,5 @@
 [project]
-name = "xltidy"
+name = "driftmend"
 version = "0.0.0"
 description = "Finds what changed in the Excel files that your scripts read"
 readme = "README.md"
@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-xltidy = "xltidy.cli:app"
+driftmend = "driftmend.cli:app"
 
 [dependency-groups]
 dev = [

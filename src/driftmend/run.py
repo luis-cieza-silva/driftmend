@@ -14,7 +14,7 @@ from datetime import UTC, datetime
 from itertools import zip_longest
 from pathlib import Path
 
-from xltidy.check import (
+from driftmend.check import (
     TIMEOUT,
     Made,
     Review,
@@ -22,10 +22,10 @@ from xltidy.check import (
     Verdict,
     review_script,
 )
-from xltidy.compare import compare_files, compare_two, find_files, read_file
-from xltidy.outcome import BrokenExample, LastDelivery, Outcome, Run
-from xltidy.run_view import render
-from xltidy.state import KnownForm, State, write_whole
+from driftmend.compare import compare_files, compare_two, find_files, read_file
+from driftmend.outcome import BrokenExample, LastDelivery, Outcome, Run
+from driftmend.run_view import render
+from driftmend.state import KnownForm, State, write_whole
 
 # Two figures are the same if only the last digits are not, as after another sum.
 _TOLERANCE = 1e-9

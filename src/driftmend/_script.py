@@ -93,7 +93,7 @@ class _Workbooks:
 
         def load_workbook(this, handle, *args, **kwargs):
             name = getattr(handle, "name", None)
-            this.xltidy_path = path = _resolve(name) if name else self.target
+            this.driftmend_path = path = _resolve(name) if name else self.target
             key = reader, path, repr((args, kwargs))
             if key not in self._books:
                 # Its own handle, because pandas closes the other one.
@@ -110,7 +110,7 @@ class _Workbooks:
 
         def get_sheet_data(this, sheet, *args, **kwargs):
             name = getattr(sheet, "title", None) or sheet.name
-            path = getattr(this, "xltidy_path", self.target)
+            path = getattr(this, "driftmend_path", self.target)
             if (path, name) not in self._cells:
                 self._cells[path, name] = get_data(this, sheet)
             cells = self._cells[path, name]

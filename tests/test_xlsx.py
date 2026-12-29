@@ -6,8 +6,8 @@ import openpyxl
 import pytest
 import xlsxwriter
 
-from xltidy.book import CellType, Range, ReadError, Visibility
-from xltidy.xlsx import read_xlsx
+from driftmend.book import CellType, Range, ReadError, Visibility
+from driftmend.xlsx import read_xlsx
 
 
 @pytest.fixture
