@@ -91,6 +91,15 @@ class Check:
     # How many times the script ran.
     runs: int = 0
 
+    @property
+    def is_clear(self) -> bool:
+        """Tell whether there is only one way to repair all that it found."""
+        return (
+            self.verdict is Verdict.AFFECTED
+            and bool(self.findings)
+            and all(finding.is_clear for finding in self.findings)
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class Made:
@@ -108,6 +117,9 @@ class Review:
     # What it makes of the new file and of each example. Empty if it did not run.
     after: Made = field(default_factory=Made)
     examples: list[Made] = field(default_factory=list)
+    # What changed, and what the script uses of each sheet of the file before.
+    change: FileChange | None = None
+    used: dict = field(default_factory=dict)
 
 
 def check_script(
@@ -126,9 +138,13 @@ def review_script(
     after: Path,
     examples: Sequence[Path] = (),
     *,
+    folder: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Review:
-    """Do the same, and return also the tables of the new file and of the examples."""
+    """Do the same, and return also the tables of the new file and of the examples.
+
+    If the script is a copy, `folder` is where the real one is, with what it imports.
+    """
     try:
         usage = read_usage(script.read_bytes())
     except (SyntaxError, ValueError) as error:
@@ -139,11 +155,12 @@ def review_script(
             problem = f"{file.name} could not be compared. {file.problem}"
             return Review(_stop(problem))
     try:
-        answer, tables = _run(script, before, after, examples, change, timeout)
+        answer, tables = _run(script, before, after, examples, change, folder, timeout)
     except RunError as error:
         return Review(_stop(str(error)))
     made = [_read_made(name, answer, tables) for name in _name_tables(examples)]
-    return Review(judge(change, usage, answer), made[0], made[1:])
+    used = answer.get("before", {}).get("sheets", {})
+    return Review(judge(change, usage, answer), made[0], made[1:], change, used)
 
 
 def _name_tables(examples: Sequence[Path]) -> list[str]:
@@ -169,6 +186,7 @@ def _run(
     after: Path,
     examples: Sequence[Path],
     change: FileChange,
+    script_folder: Path | None,
     timeout: float,
 ) -> tuple[dict, dict[str, bytes]]:
     """Return what the program answers, and the tables that the script made."""
@@ -184,6 +202,7 @@ def _run(
         tables = {name: Path(folder, name, "table.csv") for name in names[1:]}
         request = {
             "script": str(script.resolve()),
+            "folder": str(script_folder.resolve()) if script_folder else "",
             "before": [str(copies["before"]), list_first_rows(change.before)],
             "after": [str(copies["after"]), list_first_rows(change.after)],
             "tables": {n: [str(copies[n]), str(path)] for n, path in tables.items()},
@@ -609,7 +628,15 @@ class _Columns:
             else:
                 text += ", and the script can be looking for it by its place."
                 lines = self._find_position(column)
-                self._judge._add(Kind.PLACE, text, lines, is_sure=False)
+                pair = self._pairs.get(index)
+                # The doubt is how the script looks for it, and not which one it is.
+                self._judge._add(
+                    Kind.PLACE,
+                    text,
+                    lines,
+                    is_sure=False,
+                    is_clear=bool(pair and pair.is_sure),
+                )
 
     def _tell_unused(self) -> None:
         """Say what changed in the columns that the script does not use."""

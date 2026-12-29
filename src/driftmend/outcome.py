@@ -14,6 +14,10 @@ class Outcome(StrEnum):
     WITH_DOUBTS = "delivered with doubts"
     STOPPED = "stopped"
     ACCEPTED = "accepted"
+    # The script was repaired, and its table is delivered.
+    REPAIRED = "repaired"
+    # The script is again as it was before a repair. No table is delivered.
+    UNDONE = "repair undone"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +66,18 @@ class Run:
     has_table: bool = False
     # Only if the run stopped and that table is still there.
     last_delivery: LastDelivery | None = None
+    # The files that a repair wrote or that were put back, first the script.
+    changed: list[str] = field(default_factory=list)
+    # Why the script was not repaired, if that was asked for.
+    repair_problem: str = ""
     seconds: float = 0
     when: str = ""
     script_hash: str = ""
+
+    @property
+    def can_be_repaired(self) -> bool:
+        """Tell whether it is worth trying: all that changed is clear."""
+        return bool(self.check and self.check.is_clear and not self.broken)
 
     @property
     def is_delivered(self) -> bool:
