@@ -97,6 +97,7 @@ It also finds the change that gives a wrong table without an error, such as a sc
 - **`transform` has to do nothing else.** If it also saves in a database, that happens too. It runs in this computer with your permissions, without your environment variables.
 - **pandas and what the script needs have to be installed** in the same Python as xltidy.
 - **It never says that all is well if it could not check it**, for example if the script reads the file without pandas.
+- **Figures that are saved as text:** if the new file has some and the script leaves them out or reads them badly, it says in which cells they are. If the script reads them well, it says nothing.
 - **It does not review the values.** If "Lima" is now "LIMA" and the script looks for "Lima", it may not see it.
 
 The exit code is 0 if the change does not affect the script, 1 if it does, and 2 if it is not sure and somebody has to look.
@@ -241,6 +242,7 @@ Para saberlo, ejecuta el script muchas veces con una columna cambiada en memoria
 - **`transform` no debe hacer nada más.** Si también guarda en una base de datos, eso ocurre. Se ejecuta en tu computadora con tus permisos, sin tus variables de entorno.
 - **pandas y lo que necesite el script deben estar instalados** en el mismo Python que xltidy.
 - **Nunca dice que todo está bien si no lo pudo revisar**, por ejemplo si el script lee el archivo sin pandas.
+- **Cifras guardadas como texto:** si el archivo nuevo tiene algunas y el script las pierde o las lee mal, dice en qué celdas están. Si las lee bien, no avisa.
 - **No revisa los valores.** Si «Lima» ahora es «LIMA» y el script busca «Lima», puede no verlo.
 
 El código de salida es 0 si el cambio no afecta al script, 1 si lo afecta y 2 si no es seguro y alguien debe mirarlo.

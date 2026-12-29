@@ -10,7 +10,16 @@ from xltidy.run import StateError, accept, find_difference, run_script
 from xltidy.run_view import render
 from xltidy.state import State
 
-from .scripts import BY_NAME, BY_PLACE, PLACES, make_rows, move_sales, write
+from .scripts import (
+    BY_NAME,
+    BY_PLACE,
+    ONLY_NUMBERS,
+    PLACES,
+    make_rows,
+    move_sales,
+    save_as_text,
+    write,
+)
 
 
 class Report:
@@ -204,6 +213,18 @@ def test_accept_the_table_of_a_new_unit(report):
 
     run = report.run(2024, add_unit("millions", make_rows(more=9)))
     assert run.outcome is Outcome.DELIVERED
+
+
+def test_it_stops_if_the_script_loses_figures_saved_as_text(report):
+    report.edit(ONLY_NUMBERS)
+    report.run(2022, make_rows())
+    before = report.out.read_bytes()
+
+    run = report.run(2023, save_as_text(make_rows(more=7), (2, 1), (5, 1)))
+
+    assert run.outcome is Outcome.STOPPED
+    assert "2 figures are saved as text (B3 and B6)" in render(run)
+    assert report.out.read_bytes() == before
 
 
 def test_doubts_can_be_accepted_before(report):

@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import traceback
 from collections.abc import Callable, Sequence
@@ -21,6 +22,10 @@ _GROUP = 16
 # How many rows are changed one by one at the start and at the end of the data.
 _EDGE = 12
 _MAX_MESSAGE = 2_000
+# A figure that somebody typed or exported as text. With a zero before, it is a code.
+_PLAIN_FIGURE = re.compile(r"[-+]?(0|[1-9]\d*)?(\.\d+)?")
+_THOUSANDS = re.compile(r"[-+]?[1-9]\d{0,2}([, ]\d{3})+(\.\d+)?")
+_DECIMAL_COMMA = re.compile(r"[-+]?(0|[1-9]\d*),\d+")
 # The table of the script has other columns, other rows or could not be made.
 _WHOLE = "*"
 # It gets the sheet, the rows and the columns to change.
@@ -37,8 +42,18 @@ class _Change:
     only_figures: bool = False
     # Each row has another kind of change, and not all the same one.
     is_mixed: bool = False
+    # The figures that are saved as text are numbers, and nothing else changes.
+    is_read_as_number: bool = False
 
     def apply(self, cells: list[list]) -> None:
+        if self.is_read_as_number:
+            for number in self.rows:
+                row = cells[number]
+                for column in self.columns or range(len(row)):
+                    if column < len(row):
+                        figure = read_figure(row[column])
+                        row[column] = row[column] if figure is None else figure
+            return
         for position, number in enumerate(self.rows):
             row = cells[number]
             for column in self.columns or range(len(row)):
@@ -128,6 +143,20 @@ def change_value(value: object) -> object:
     if isinstance(value, time):
         return value.replace(hour=(value.hour + 5) % 24)
     return value
+
+
+def read_figure(value: object) -> int | float | None:
+    """Return the number that a text says, or None if it is not only a number."""
+    if not isinstance(value, str):
+        return None
+    text = " ".join(value.split())
+    if _THOUSANDS.fullmatch(text):
+        text = text.replace(",", "").replace(" ", "")
+    elif _DECIMAL_COMMA.fullmatch(text):
+        text = text.replace(",", ".")
+    if not re.search(r"\d", text) or not _PLAIN_FIGURE.fullmatch(text):
+        return None
+    return float(text) if "." in text else int(text)
 
 
 def mix_value(value: object, position: int) -> object:
@@ -254,6 +283,31 @@ def _find_differences(table, other) -> list[str]:
     return different
 
 
+def _is_written_alike(table, other) -> bool:
+    """Tell whether both tables say the same, as "2074" and 2074 do in a CSV file."""
+    if _find_differences(table, other) == []:
+        return True
+    names = [str(name) for name in table.columns]
+    if names != [str(name) for name in other.columns] or len(table) != len(other):
+        return False
+    return all(
+        a is b or str(a) == str(b) or (a != a and b != b) or _is_same_figure(a, b)
+        for position in range(len(names))
+        for a, b in zip(
+            table.iloc[:, position].astype(object),
+            other.iloc[:, position].astype(object),
+            strict=True,
+        )
+    )
+
+
+def _is_same_figure(some: object, other: object) -> bool:
+    try:
+        return float(some) == float(other)
+    except (TypeError, ValueError):
+        return False
+
+
 def _have_same_values(some, others) -> bool:
     """Compare one by one, because a column can change its type and not its values."""
     return all(
@@ -306,8 +360,51 @@ def _examine(
             "header_as_data": _count_header_as_data(
                 sheet, cells, first - 1, find_effect
             ),
+            "misread": _find_misread(script, workbooks, file, sheet, data, table),
         }
     return answer
+
+
+def _find_misread(
+    script: _Script,
+    workbooks: _Workbooks,
+    file: str,
+    sheet: str,
+    data: range,
+    table=None,
+) -> dict[str, list[int]]:
+    """Return the rows of each column with figures saved as text that are not read well.
+
+    They are read well if the table is the same when they are numbers. Without a table,
+    the script stopped, and they are the reason if it works when they are numbers.
+    """
+    cells = workbooks.get_cells(sheet)
+    places: dict[int, list[int]] = {}
+    for row in data:
+        for column, value in enumerate(cells[row]):
+            if read_figure(value) is not None:
+                places.setdefault(column, []).append(row)
+
+    def matters(columns: list[int]) -> bool | None:
+        """Tell whether the table is another one. None if the script stops."""
+        workbooks.change = _Change(sheet, data, columns, is_read_as_number=True)
+        try:
+            other = script.run(file)
+            return table is None or not _is_written_alike(table, other)
+        except (Exception, SystemExit):
+            return None
+        finally:
+            workbooks.change = None
+
+    together = matters(list(places)) if places else False
+    if together is False:
+        return {}
+    # If it stops, one of them can be a code that has to be a text.
+    found = [column for column in places if matters([column])]
+    if not found and together:
+        # Alone, none is enough: the script needs all of them.
+        found = list(places)
+    return {str(c + 1): [row + 1 for row in places[c]] for c in found}
 
 
 def _find_used(
@@ -402,6 +499,17 @@ def examine(request: dict) -> dict:
         answer["after"] = _examine(script, workbooks, file, first_rows, plain)
     except (Exception, SystemExit) as error:
         answer["error"] = script.describe(error)
+        answer["misread"] = {
+            sheet: _find_misread(
+                script,
+                workbooks,
+                file,
+                sheet,
+                range(first - 1, len(workbooks.get_cells(sheet))),
+            )
+            for sheet in sorted(workbooks.read)
+            if (first := first_rows.get(sheet))
+        }
     answer["runs"] = script.runs
     return answer
 
