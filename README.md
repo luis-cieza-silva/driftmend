@@ -118,6 +118,7 @@ xltidy run transform.py new.xlsx --out table.csv && python load.py
 ```
 Stopped with 2024.xlsx: the script does not read well the new file.
   table.csv is as it was before.
+  Last delivered there: 2023.xlsx, on 2024-03-05.
   Compared with 2023.xlsx.
 
 What affects it
@@ -130,6 +131,7 @@ What to do
     .xltidy/transform.py/pending/table.csv
 ```
 
+- **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
 - **The first table is the base.** Review it, because the next files are compared with that one.
 - **`xltidy accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
@@ -253,6 +255,7 @@ xltidy run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
 
 Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo está bien, escribe la tabla. Si no, se detiene con un error, dice por qué y deja `tabla.csv` como estaba, así que la carga no ocurre.
 
+- **Si se detiene, dice qué tan antigua es la tabla que quedó:** de qué archivo salió, qué día se entregó y cuántas veces se detuvo desde entonces.
 - **La primera tabla es la base.** Revísala, porque los siguientes archivos se comparan con ese.
 - **`xltidy accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
 - **El script debe seguir leyendo los archivos anteriores.** `run` guarda un archivo de cada formato con su tabla y prueba el script con todos cada vez. Si lo corriges para el formato nuevo y se daña uno anterior, se detiene y dice cuál.

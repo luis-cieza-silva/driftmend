@@ -27,6 +27,16 @@ class BrokenExample:
     difference: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class LastDelivery:
+    """The last table that was delivered in the same file, before the run stopped."""
+
+    file: str
+    when: str
+    # How many runs stopped since then, with this one.
+    stops: int
+
+
 @dataclass(slots=True)
 class Run:
     number: int
@@ -50,6 +60,8 @@ class Run:
     # Where the tables are that somebody can review.
     folder: str = ""
     has_table: bool = False
+    # Only if the run stopped and that table is still there.
+    last_delivery: LastDelivery | None = None
     seconds: float = 0
     when: str = ""
     script_hash: str = ""

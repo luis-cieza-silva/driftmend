@@ -71,6 +71,41 @@ def test_it_stops_and_does_not_touch_the_table(report, code):
     assert names == {".xltidy", "transform.py", "table.csv", "2022.xlsx", "2023.xlsx"}
 
 
+def test_it_says_how_old_the_table_that_stayed_is(report):
+    report.edit(BY_NAME)
+    broken = make_rows(["Dept.", "Sales", "Cost"], more=7)
+    report.run(2022, make_rows())
+    good = report.run(2023, make_rows(more=5))
+
+    once = report.run(2024, broken)
+    twice = report.run(2025, broken)
+
+    assert good.last_delivery is None
+    assert once.last_delivery.file == "2023.xlsx"
+    assert once.last_delivery.when == good.when
+    text = f"Last delivered there: 2023.xlsx, on {good.when[:10]}."
+    assert f"{text}\n" in render(once)
+    assert f"{text} Stopped 2 times since then." in render(twice)
+
+
+def test_the_table_that_stayed_is_the_one_of_that_place(report):
+    report.edit(BY_NAME)
+    broken = make_rows(["Dept.", "Sales", "Cost"], more=7)
+    report.run(2022, make_rows())
+    # As a run that was cut in the middle.
+    State(report.script).start_run()
+    first, report.out = report.out, report.folder / "other.csv"
+
+    assert report.run(2023, broken).last_delivery is None
+    report.out.write_text("Of another program\n")
+    assert report.run(2023, broken).last_delivery is None
+    report.out = first
+    run = report.run(2023, broken)
+    assert (run.last_delivery.file, run.last_delivery.stops) == ("2022.xlsx", 1)
+    first.unlink()
+    assert report.run(2023, broken).last_delivery is None
+
+
 def test_the_script_is_corrected_by_adding(report):
     report.edit(BY_NAME)
     report.run(2022, make_rows())
