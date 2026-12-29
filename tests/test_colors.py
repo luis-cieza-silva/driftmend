@@ -5,12 +5,12 @@ import xlsxwriter
 import xlwt
 from openpyxl.styles import Color, Font, PatternFill
 
-from xltidy._shared import is_invisible
-from xltidy.book import Book
-from xltidy.colors import is_same_color, read_theme
-from xltidy.inspection import render, show_cells
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend._shared import is_invisible
+from driftmend.book import Book
+from driftmend.colors import is_same_color, read_theme
+from driftmend.inspection import render, show_cells
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 from .test_human import draw
 

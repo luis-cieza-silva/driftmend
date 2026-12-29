@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from openpyxl.utils import column_index_from_string
 
-from xltidy.form import Column, simplify, simplify_exactly
+from driftmend.form import Column, simplify, simplify_exactly
 
 # "C", "A:F" or "A,C:E", as pandas takes them.
 _LETTERS = re.compile(r"[A-Za-z]{1,3}(?:[:,] ?[A-Za-z]{1,3})*")

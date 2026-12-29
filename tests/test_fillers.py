@@ -2,10 +2,10 @@ import pytest
 import xlsxwriter
 from typer.testing import CliRunner
 
-from xltidy.book import Book, CellType
-from xltidy.cli import app
-from xltidy.detect import FileType
-from xltidy.fillers import filler_warnings
+from driftmend.book import Book, CellType
+from driftmend.cli import app
+from driftmend.detect import FileType
+from driftmend.fillers import filler_warnings
 
 from .sheets import make_sheet
 from .test_human import draw_cells

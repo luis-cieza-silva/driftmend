@@ -15,16 +15,16 @@ from statistics import median
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import to_excel
 
-from xltidy._conversions import is_blank, is_mark
-from xltidy._dates import (
+from driftmend._conversions import is_blank, is_mark
+from driftmend._dates import (
     as_plain_date,
     hide_periods,
     is_period,
     simplify_letters,
 )
-from xltidy._shared import find_covered, undo_wrong_encoding
-from xltidy._units import find_unit_phrase, find_unit_scale
-from xltidy.book import CellType, Range, Sheet
+from driftmend._shared import find_covered, undo_wrong_encoding
+from driftmend._units import find_unit_phrase, find_unit_scale
+from driftmend.book import CellType, Range, Sheet
 
 # Marks of a footnote at the end of a name: "[1]", "(2)", "1/" and "*".
 _FOOTNOTE = re.compile(r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\*+)\s*$")

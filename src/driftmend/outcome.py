@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from xltidy.check import Check, ScriptError
+from driftmend.check import Check, ScriptError
 
 
 class Outcome(StrEnum):

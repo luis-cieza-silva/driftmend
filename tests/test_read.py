@@ -10,9 +10,9 @@ import xlwt
 from typer.testing import CliRunner
 from xlwt.CompoundDoc import XlsDoc
 
-from xltidy.book import EncryptedError, ReadError
-from xltidy.cli import app
-from xltidy.read import read_book
+from driftmend.book import EncryptedError, ReadError
+from driftmend.cli import app
+from driftmend.read import read_book
 
 
 def make_ole2(stream: str, content: bytes) -> bytes:

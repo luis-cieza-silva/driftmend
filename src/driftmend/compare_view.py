@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from itertools import groupby
 
-from xltidy.compare import (
+from driftmend.compare import (
     Comparison,
     Doubt,
     File,
@@ -17,7 +17,7 @@ from xltidy.compare import (
     Shared,
     SheetChange,
 )
-from xltidy.form import (
+from driftmend.form import (
     Column,
     Form,
     name_cell,

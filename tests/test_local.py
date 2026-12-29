@@ -3,9 +3,9 @@ import time
 
 import pytest
 
-from xltidy import _process
-from xltidy._local import run_locally
-from xltidy._process import RunError
+from driftmend import _process
+from driftmend._local import run_locally
+from driftmend._process import RunError
 
 
 def test_it_gets_the_request_and_returns_the_output():

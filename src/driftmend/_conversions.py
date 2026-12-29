@@ -3,7 +3,7 @@
 import unicodedata
 from functools import lru_cache
 
-from xltidy.book import CellValue
+from driftmend.book import CellValue
 
 # How the publisher writes that a figure does not exist.
 _MARKS = frozenset(

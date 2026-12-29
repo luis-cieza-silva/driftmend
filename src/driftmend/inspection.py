@@ -21,12 +21,12 @@ from openpyxl.utils import (
     range_boundaries,
 )
 
-from xltidy._conversions import is_blank
-from xltidy._dates import is_period
-from xltidy._shared import is_invisible
-from xltidy.book import Book, BookWarning, Cell, CellType, Range, Sheet
-from xltidy.hidden import HiddenBlock, find_hidden, join_consecutive
-from xltidy.similar_sheets import Change, Kind, compare_sheets, find_similar
+from driftmend._conversions import is_blank
+from driftmend._dates import is_period
+from driftmend._shared import is_invisible
+from driftmend.book import Book, BookWarning, Cell, CellType, Range, Sheet
+from driftmend.hidden import HiddenBlock, find_hidden, join_consecutive
+from driftmend.similar_sheets import Change, Kind, compare_sheets, find_similar
 
 DEFAULT_CELL_LIMIT = 1_000
 # In characters, about 5,000 tokens. Many agents cut a longer output.

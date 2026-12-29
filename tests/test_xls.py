@@ -5,9 +5,9 @@ import pytest
 import xlsxwriter
 import xlwt
 
-from xltidy.book import CellType, ReadError, Visibility
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend.book import CellType, ReadError, Visibility
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 # How a formula with empty text, or never calculated, is saved.
 EMPTY_RESULT = struct.pack("<Q", 0xFFFF000000000003)

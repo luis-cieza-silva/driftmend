@@ -1,8 +1,8 @@
 import pytest
 
-from xltidy.book import Visibility
-from xltidy.hidden import find_hidden
-from xltidy.inspection import render, summarize
+from driftmend.book import Visibility
+from driftmend.hidden import find_hidden
+from driftmend.inspection import render, summarize
 
 from .sheets import make_sheet
 from .test_inspection import make_book

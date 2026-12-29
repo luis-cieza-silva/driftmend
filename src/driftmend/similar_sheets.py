@@ -14,11 +14,11 @@ from enum import StrEnum
 
 from openpyxl.utils import get_column_letter
 
-from xltidy._conversions import is_blank
-from xltidy._dates import is_period
-from xltidy._shared import is_invisible
-from xltidy.book import Cell, CellType, Range, Sheet, Visibility
-from xltidy.hidden import join_consecutive
+from driftmend._conversions import is_blank
+from driftmend._dates import is_period
+from driftmend._shared import is_invisible
+from driftmend.book import Cell, CellType, Range, Sheet, Visibility
+from driftmend.hidden import join_consecutive
 
 Position = tuple[int, int]
 

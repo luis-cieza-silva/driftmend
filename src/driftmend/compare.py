@@ -12,10 +12,10 @@ from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 
-from xltidy._dates import find_latest_year_month, hide_periods
-from xltidy.book import ReadError
-from xltidy.form import Column, Form, count_shared, describe, simplify
-from xltidy.read import read_book
+from driftmend._dates import find_latest_year_month, hide_periods
+from driftmend.book import ReadError
+from driftmend.form import Column, Form, count_shared, describe, simplify
+from driftmend.read import read_book
 
 EXTENSIONS = frozenset({".xls", ".xlsx", ".xlsm", ".xlsb", ".ods"})
 # Two names of a column are the same one, written in another way.

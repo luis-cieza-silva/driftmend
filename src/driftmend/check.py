@@ -14,17 +14,17 @@ from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 
-from xltidy._dates import hide_years, shorten_school_years
-from xltidy._local import run_locally
-from xltidy._process import RunError, clean
-from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
-from xltidy.form import Column, simplify, tell_damaged, tell_names
-from xltidy.usage import Usage, read_usage
+from driftmend._dates import hide_years, shorten_school_years
+from driftmend._local import run_locally
+from driftmend._process import RunError, clean
+from driftmend.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
+from driftmend.form import Column, simplify, tell_damaged, tell_names
+from driftmend.usage import Usage, read_usage
 
 TIMEOUT = 300
 # With fewer letters in common, a name is not worth a look.
 _ALIKE_NAME = 0.5
-_PROGRAM = "import xltidy._script as script\nscript.main()"
+_PROGRAM = "import driftmend._script as script\nscript.main()"
 _WHOLE = ["*"]
 # Cells that are named. Of the others, only how many.
 _MAX_CELLS = 5

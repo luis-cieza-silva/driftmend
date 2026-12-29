@@ -2,11 +2,11 @@
 
 from pathlib import Path
 
-from xltidy.book import Book, BookWarning, EncryptedError, ReadError
-from xltidy.detect import FileType, detect_file_type, extension_disagrees
-from xltidy.fillers import filler_warnings
-from xltidy.xls import read_xls
-from xltidy.xlsx import read_xlsx
+from driftmend.book import Book, BookWarning, EncryptedError, ReadError
+from driftmend.detect import FileType, detect_file_type, extension_disagrees
+from driftmend.fillers import filler_warnings
+from driftmend.xls import read_xls
+from driftmend.xlsx import read_xlsx
 
 _READERS = {FileType.XLSX: read_xlsx, FileType.XLS: read_xls}
 
@@ -23,7 +23,7 @@ def read_book(path: Path) -> Book:
     file_type = detect_file_type(path)
     if file_type is FileType.UNKNOWN:
         raise ReadError(
-            f"{path.name} is not a file type xltidy recognizes. "
+            f"{path.name} is not a file type driftmend recognizes. "
             "It may be empty, damaged or in another format."
         )
     if file_type is FileType.ENCRYPTED:

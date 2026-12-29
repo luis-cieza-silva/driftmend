@@ -8,7 +8,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from xltidy.book import Book, BookWarning, Cell, CellType, CellValue
+from driftmend.book import Book, BookWarning, Cell, CellType, CellValue
 
 # With more digits, it is a -100 that a calculation left as -99.99999999999999.
 _MAX_DIGITS = 14
