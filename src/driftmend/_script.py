@@ -16,18 +16,22 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+from driftmend._figures import (
+    COMMA,
+    PERIOD,
+    UNKNOWN,
+    find_mark,
+    has_one_group,
+    is_code,
+    read_figure,
+)
+
 FUNCTION = "transform"
 # How many columns are changed at once. Only a group that matters is divided.
 _GROUP = 16
 # How many rows are changed one by one at the start and at the end of the data.
 _EDGE = 12
 _MAX_MESSAGE = 2_000
-# A figure that somebody typed or exported as text. With a zero before, it is a code.
-_PLAIN_FIGURE = re.compile(r"[-+]?(0|[1-9]\d*)?(\.\d+)?")
-_THOUSANDS = re.compile(r"[-+]?[1-9]\d{0,2}([, ]\d{3})+(\.\d+)?")
-# A range or a list, such as "31-33" or "3111,7,8". A column with one has codes.
-_CODES = re.compile(r"\d+(\s*[-,/–]\s*\d+)+")
-_DECIMAL_COMMA = re.compile(r"[-+]?(0|[1-9]\d*),\d+")
 # The table of the script has other columns, other rows or could not be made.
 _WHOLE = "*"
 # It gets the sheet, the rows and the columns to change.
@@ -44,16 +48,17 @@ class _Change:
     only_figures: bool = False
     # Each row has another kind of change, and not all the same one.
     is_mixed: bool = False
-    # The figures that are saved as text are numbers, and nothing else changes.
-    is_read_as_number: bool = False
+    # The figures that are saved as text are numbers, and nothing else changes. It has
+    # the decimal mark of each column.
+    marks: dict[int, str] | None = None
 
     def apply(self, cells: list[list]) -> None:
-        if self.is_read_as_number:
+        if self.marks is not None:
             for number in self.rows:
                 row = cells[number]
                 for column in self.columns or range(len(row)):
                     if column < len(row):
-                        figure = read_figure(row[column])
+                        figure = read_figure(row[column], self.marks[column])
                         row[column] = row[column] if figure is None else figure
             return
         for position, number in enumerate(self.rows):
@@ -145,20 +150,6 @@ def change_value(value: object) -> object:
     if isinstance(value, time):
         return value.replace(hour=(value.hour + 5) % 24)
     return value
-
-
-def read_figure(value: object) -> int | float | None:
-    """Return the number that a text says, or None if it is not only a number."""
-    if not isinstance(value, str):
-        return None
-    text = " ".join(value.split())
-    if _THOUSANDS.fullmatch(text):
-        text = text.replace(",", "").replace(" ", "")
-    elif _DECIMAL_COMMA.fullmatch(text):
-        text = text.replace(",", ".")
-    if not re.search(r"\d", text) or not _PLAIN_FIGURE.fullmatch(text):
-        return None
-    return float(text) if "." in text else int(text)
 
 
 def mix_value(value: object, position: int) -> object:
@@ -364,8 +355,38 @@ def _examine(
                 sheet, cells, first - 1, find_effect
             ),
             "misread": _find_misread(script, workbooks, file, sheet, data, table),
+            "marks": {
+                str(column + 1): found["mark"]
+                for column, found in _find_marks(cells, data).items()
+            },
         }
     return answer
+
+
+def _find_marks(cells: list[list], data: range) -> dict[int, dict]:
+    """Return the columns with figures saved as text: their rows and decimal mark."""
+    columns: dict[int, dict] = {}
+    codes = set()
+    for row in data:
+        for column, value in enumerate(cells[row]):
+            if is_code(value):
+                codes.add(column)
+            elif read_figure(value) is not None:
+                columns.setdefault(column, {"rows": []})["rows"].append(row)
+    columns = {c: found for c, found in columns.items() if c not in codes}
+    for column, found in columns.items():
+        found["mark"] = find_mark(cells[row][column] for row in found["rows"])
+    # If the decimal mark of the other columns is the comma, "1.234" is a thousand. If
+    # it is the period, it is still not known: all have just three digits after it.
+    known = {found["mark"] for found in columns.values()} & {COMMA, PERIOD}
+    for column, found in columns.items():
+        if _is_unknown(found) and len(known) == 1 and not known & {*found["mark"]}:
+            (found["mark"],) = known
+        texts = [cells[row][column] for row in found["rows"]]
+        marked = [text for text in texts if re.search(r"[.,]", text)]
+        doubtful = [text for text in marked if has_one_group(text)]
+        found["example"] = next(iter(doubtful or marked), "").strip()
+    return columns
 
 
 def _find_misread(
@@ -375,26 +396,20 @@ def _find_misread(
     sheet: str,
     data: range,
     table=None,
-) -> dict[str, list[int]]:
-    """Return the rows of each column with figures saved as text that are not read well.
+) -> dict[str, dict]:
+    """Return the columns with figures saved as text that are perhaps not read well.
 
     They are read well if the table is the same when they are numbers. Without a table,
     the script stopped, and they are the reason if it works when they are numbers.
-    """
-    cells = workbooks.get_cells(sheet)
-    places: dict[int, list[int]] = {}
-    codes = set()
-    for row in data:
-        for column, value in enumerate(cells[row]):
-            if read_figure(value) is not None:
-                places.setdefault(column, []).append(row)
-            elif isinstance(value, str) and _CODES.fullmatch(value.strip()):
-                codes.add(column)
-    places = {column: rows for column, rows in places.items() if column not in codes}
 
-    def matters(columns: list[int]) -> bool | None:
+    If the decimal mark is not known, `taken` is the one that the script takes.
+    """
+    columns = _find_marks(workbooks.get_cells(sheet), data)
+
+    def matters(some: list[int], mark: str | None = None) -> bool | None:
         """Tell whether the table is another one. None if the script stops."""
-        workbooks.change = _Change(sheet, data, columns, is_read_as_number=True)
+        marks = {c: mark or _get_mark(columns[c]) for c in some}
+        workbooks.change = _Change(sheet, data, some, marks=marks)
         try:
             other = script.run(file)
             return table is None or not _is_written_alike(table, other)
@@ -403,15 +418,37 @@ def _find_misread(
         finally:
             workbooks.change = None
 
-    together = matters(list(places)) if places else False
-    if together is False:
-        return {}
-    # If it stops, one of them can be a code that has to be a text.
-    found = [column for column in places if matters([column])]
-    if not found and together:
-        # Alone, none is enough: the script needs all of them.
-        found = list(places)
-    return {str(c + 1): [row + 1 for row in places[c]] for c in found}
+    unknown = [c for c, found in columns.items() if _is_unknown(found)]
+    known = [column for column in columns if column not in unknown]
+    taken: dict[int, str | None] = {}
+    if together := bool(known) and matters(known):
+        # Alone, perhaps none is enough: the script needs all of them.
+        taken = dict.fromkeys([c for c in known if matters([c])] or known)
+    elif together is None:
+        # One of them can be a code that has to be a text.
+        taken = dict.fromkeys(c for c in known if matters([c]))
+    for column in unknown:
+        ways = {mark: matters([column], mark) for mark in (COMMA, PERIOD)}
+        if True not in ways.values():
+            continue
+        same = [mark for mark, is_other in ways.items() if is_other is False]
+        taken[column] = same[0] if same else None
+    return {
+        str(column + 1): {
+            **columns[column],
+            "rows": [row + 1 for row in columns[column]["rows"]],
+            "taken": mark,
+        }
+        for column, mark in taken.items()
+    }
+
+
+def _is_unknown(found: dict) -> bool:
+    return (found["mark"] or "").startswith(UNKNOWN)
+
+
+def _get_mark(found: dict) -> str:
+    return COMMA if found["mark"] == COMMA else PERIOD
 
 
 def _find_used(

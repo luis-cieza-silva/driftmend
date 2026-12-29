@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 from typer.testing import CliRunner
 
-from driftmend._script import read_figure
+from driftmend._figures import COMMA, PERIOD, UNKNOWN, find_mark, read_figure
 from driftmend.check import Kind, Verdict, check_script
 from driftmend.cli import app
 from driftmend.usage import read_usage
@@ -684,3 +684,116 @@ def test_codes_are_not_figures_saved_as_text(check):
     result = check(BY_PLACE, before, after)
 
     assert not [f for f in result.findings if f.kind is Kind.TEXT]
+
+
+# The decimal mark of the figures saved as text
+
+BY_NUMBER = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path)
+    sales = df["Sales"].astype(str).str.replace(",", "")
+    return pd.DataFrame({"sales": pd.to_numeric(sales, errors="coerce")})
+"""
+
+
+def write_figure(comma, scale=1):
+    def write_one(value):
+        text = f"{value * scale + 1234.56:,.2f}"
+        return text.translate(str.maketrans(",.", ".,")) if comma else text
+
+    return write_one
+
+
+def as_text(how, more=0):
+    return save_as_text(
+        make_rows(more=more), *((row, 1) for row in range(1, 9)), how=how
+    )
+
+
+@pytest.mark.parametrize("before", [make_rows(), as_text(write_figure(comma=False))])
+def test_the_decimal_mark_is_another_one(check, before):
+    after = as_text(write_figure(comma=True), more=7)
+
+    result = check(BY_NUMBER, before, after)
+
+    assert result.verdict is Verdict.AFFECTED
+    [finding] = [f for f in result.findings if f.kind is Kind.TEXT]
+    assert 'Their decimal mark is the comma, as in "1.261,56".' in finding.text
+
+
+def test_the_script_reads_well_the_decimal_mark(check):
+    after = as_text(write_figure(comma=False), more=7)
+
+    result = check(BY_NUMBER, make_rows(), after)
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+
+
+@pytest.mark.parametrize("figure", ["1.{:03}", "1,{:03}"])
+def test_a_figure_that_can_be_read_in_two_ways_is_a_doubt(check, figure):
+    after = as_text(figure.format)
+
+    result = check(BY_NUMBER, make_rows(), after)
+
+    assert result.verdict is Verdict.NOT_SURE
+    [finding] = result.findings
+    assert "It cannot be known if it is 1020 or 1.02" in finding.text
+
+
+def test_it_is_not_a_doubt_if_the_file_before_was_so_too(check):
+    result = check(BY_NUMBER, as_text("1,{:03}".format), as_text("2,{:03}".format))
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "verdict"),
+    [
+        # With "1,254.56" before, "1.020" does not have the decimals of before.
+        (write_figure(comma=False), "1.{:03}", Verdict.NOT_SURE),
+        ("1,{:03}", "1.{:03}", Verdict.NOT_SURE),
+        # The comma was already the one of the thousands.
+        (write_figure(comma=False), "1,{:03}", Verdict.NOT_AFFECTED),
+    ],
+)
+def test_the_file_before_helps_to_know_the_mark(check, before, after, verdict):
+    before = before.format if isinstance(before, str) else before
+
+    result = check(BY_NUMBER, as_text(before), as_text(after.format))
+
+    assert result.verdict is verdict
+
+
+@pytest.mark.parametrize(
+    ("texts", "mark"),
+    [
+        (["1.234", "1.234,5"], COMMA),
+        (["1.234", "0.5"], PERIOD),
+        (["1.234.567"], COMMA),
+        (["1 234,56"], COMMA),
+        (["1,234", "2.345"], UNKNOWN + ",."),
+        (["1.234", "87"], UNKNOWN + "."),
+        (["1234", "7"], None),
+        (["1.234,56", "1,234.56"], PERIOD),
+    ],
+)
+def test_all_the_column_says_its_decimal_mark(texts, mark):
+    assert find_mark(texts) == mark
+
+
+@pytest.mark.parametrize(
+    ("text", "mark", "figure"),
+    [
+        ("1.234", COMMA, 1234),
+        ("1.234", PERIOD, 1.234),
+        ("1.234,56", PERIOD, 1234.56),
+        ("-1'234.50", PERIOD, -1234.5),
+        ("007", COMMA, None),
+        ("31.12.2023", COMMA, None),
+    ],
+)
+def test_a_figure_with_each_decimal_mark(text, mark, figure):
+    assert read_figure(text, mark) == figure
