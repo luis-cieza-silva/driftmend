@@ -11,6 +11,16 @@ It works in the terminal, for people, for programs and for AI agents. It does no
 
 **Status:** early development. The commands can still change.
 
+## Install
+
+It needs Python 3.12 or newer.
+
+```
+pip install xltidy
+```
+
+`check` and `run` execute your script, so install xltidy in the same Python environment as your script, with pandas and everything else that it uses. `compare` and `inspect` work without pandas.
+
 ## Compare the files of a report
 
 A report that comes out every month or every year sometimes changes: a new column moves the others, a name is not the same, or the unit is another one. A script or a formula that worked then fails, or takes other figures without an error.
@@ -195,7 +205,7 @@ xltidy used to turn an Excel file into tables with a recipe, using the command `
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/luis-cieza-silva/xltidy/blob/main/LICENSE).
 
 ## Español
 
@@ -209,6 +219,16 @@ Un script lee un reporte en Excel que sale cada mes o cada año. Un día el repo
 Funciona en la terminal, para personas, programas y agentes de IA. No modifica tus archivos y no usa IA.
 
 **Estado:** desarrollo inicial. Los comandos todavía pueden cambiar.
+
+### Instalar
+
+Necesita Python 3.12 o más reciente.
+
+```
+pip install xltidy
+```
+
+`check` y `run` ejecutan tu script, así que instala xltidy en el mismo entorno de Python que tu script, con pandas y lo demás que use. `compare` e `inspect` funcionan sin pandas.
 
 ### Comparar los archivos de un reporte
 

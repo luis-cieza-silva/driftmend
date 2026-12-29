@@ -1,17 +1,32 @@
 [project]
 name = "xltidy"
-version = "0.0.0"
+version = "0.1.0"
 description = "Finds what changed in the Excel files that your scripts read"
+keywords = ["excel", "xlsx", "xls", "pandas", "data quality", "schema drift"]
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
+authors = [{ name = "Luis Cieza", email = "luis.cieza.silva@gmail.com" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business :: Financial :: Spreadsheet",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "openpyxl>=3.1.5,<3.2",
     "rich>=13.8",
     "typer",
     "xlrd>=2.0.2",
 ]
+
+[project.urls]
+Repository = "https://github.com/luis-cieza-silva/xltidy"
+Changelog = "https://github.com/luis-cieza-silva/xltidy/blob/main/CHANGELOG.md"
 
 [project.scripts]
 xltidy = "xltidy.cli:app"
