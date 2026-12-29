@@ -4,10 +4,10 @@ A script reads an Excel report that comes out every month or every year. One day
 
 - `compare` says which files of a report changed their form, and what changed.
 - `check` says if what changed affects your script, and in which line.
-- `run` delivers the table of your script, or stops if it would be wrong.
+- `run` delivers the table of your script, or stops if it would be wrong. With `--fix`, it repairs the script if the change is clear.
 - `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
 
-It works in the terminal, for people, for programs and for AI agents. It does not change your files and does not use AI.
+It works in the terminal, for people, for programs and for AI agents. It does not change your Excel files and does not use AI. It changes your script only if you ask for it with `--fix`.
 
 **Status:** early development. The commands can still change.
 
@@ -127,6 +127,7 @@ What affects it
     Clear: there is one way to repair it.
 
 What to do
+  What changed is clear. To repair the script, use --fix.
   If the warning is right, correct the script and use run again.
   If the table is right, use accept. The table is in:
     .driftmend/transform.py/pending/table.csv
@@ -144,6 +145,29 @@ What to do
 All is kept in `.driftmend/`, next to the script, with copies of the Excel files. It has its own `.gitignore`, so it does not go to Git. Use `--state` to keep it in another folder. In a server, that folder has to stay between runs.
 
 The exit code is 0 if the table was delivered, 1 if it stopped because it would be wrong, and 2 if it is not sure. The table is always CSV.
+
+### Repair the script
+
+```
+driftmend run transform.py 2024.xlsx --out table.csv --fix
+```
+
+If all that changed is clear, `--fix` repairs the script and delivers the table. It is clear if there is only one way to repair it: the sheet or a column has another name and it is sure which one it is, or a column is in another place.
+
+A repair adds the new form and keeps the ones of before, so the script still reads the files of other years. It changes only how the script reads the file, and writes the forms in another file next to it:
+
+```python
+from transform_forms import read_known
+
+df = read_known(path, sheet_name="Sales")
+```
+
+- **Keep both files together.** The script does not need driftmend to use them.
+- **It is tested before your script changes.** With a copy, the new file has to be read with the right columns, and the file that is kept of each form has to give the same table as before. If not, your script stays as it was and `run` stops.
+- **`driftmend undo transform.py`** puts back the script of before the last repair. If you edited it after that, it changes nothing and says where the one of before is.
+- **It does not guess.** If a column is gone, has another unit or may be another one, it stops and you decide.
+- **It only repairs scripts that use `pd.read_excel`**, with one sheet and one line of names, and without `usecols`, `index_col`, `names` or `skipfooter`.
+- **Review the first table after a repair.** The test does not see everything: it does not review the values, as `check` does not.
 
 ## Inspect a file
 
@@ -269,6 +293,23 @@ Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo 
 Todo se guarda en `.driftmend/`, junto al script, con copias de los Excel. Tiene su propio `.gitignore`, así que no se sube a Git. Con `--state` se guarda en otra carpeta. En un servidor, esa carpeta debe conservarse entre ejecuciones.
 
 El código de salida es 0 si entregó la tabla, 1 si se detuvo porque estaría equivocada y 2 si no es seguro. La tabla siempre es CSV.
+
+#### Reparar el script
+
+```
+driftmend run transformar.py 2024.xlsx --out tabla.csv --fix
+```
+
+Si todo lo que cambió es claro, `--fix` repara el script y entrega la tabla. Es claro si hay una sola forma de repararlo: la hoja o una columna tiene otro nombre y es seguro cuál es, o una columna está en otro lugar.
+
+Una reparación agrega la forma nueva y conserva las anteriores, así que el script sigue leyendo los archivos de otros años. Solo cambia cómo el script lee el archivo, y guarda las formas en otro archivo junto a él, como `transformar_forms.py`.
+
+- **Los dos archivos deben ir juntos.** El script no necesita driftmend para usarlos.
+- **Se prueba antes de cambiar tu script.** Con una copia, el archivo nuevo debe leerse con las columnas correctas, y el archivo guardado de cada forma debe dar la misma tabla que antes. Si no, tu script queda como estaba y `run` se detiene.
+- **`driftmend undo transformar.py`** recupera el script anterior a la última reparación. Si lo editaste después, no cambia nada y dice dónde está el anterior.
+- **No adivina.** Si una columna ya no está, tiene otra unidad o podría ser otra, se detiene y tú decides.
+- **Solo repara scripts que usan `pd.read_excel`**, con una hoja y una línea de nombres, y sin `usecols`, `index_col`, `names` ni `skipfooter`.
+- **Revisa la primera tabla después de una reparación.** La prueba no lo ve todo: no revisa los valores, igual que `check`.
 
 ### Inspeccionar un archivo
 

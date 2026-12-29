@@ -5,6 +5,7 @@
                             /table.csv        that table
                /last-0004/file/2022.xlsx      the last good file of that form
         pending/                              the last run that stopped
+        versions/0004/before/transform.py     the script before the repair of that run
         runs/0004.json                        what was decided in each run, and why
 
 The number of a folder is the run that wrote it. A new one is written whole before the
@@ -22,6 +23,7 @@ FOLDER = ".driftmend"
 _FILE = "file"
 _TABLE = "table.csv"
 _PENDING = "pending.json"
+_REPAIR = "repair.json"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +56,15 @@ class Pending:
     data: dict
 
 
+@dataclass(frozen=True, slots=True)
+class Version:
+    """The script, and the file of its forms if it had one, before a repair."""
+
+    number: int
+    files: dict[str, Path]
+    data: dict
+
+
 class State:
     def __init__(self, script: Path, root: Path | None = None):
         root = root or script.resolve().parent / FOLDER
@@ -82,6 +93,11 @@ class State:
 
     def set_last(self, form: int, run: int, file: Path) -> None:
         self._keep(form, "last", run, file, None)
+
+    def remove_form(self, form: int) -> None:
+        folder = self.folder / "forms" / str(form)
+        if folder.exists():
+            shutil.rmtree(folder)
 
     def _keep(
         self, form: int, kind: str, run: int, file: Path, table: bytes | None
@@ -138,6 +154,34 @@ class State:
         if folder.exists():
             (folder / _PENDING).unlink(missing_ok=True)
             shutil.rmtree(folder)
+
+    # versions of the script
+
+    def add_version(self, run: int, files: dict[str, bytes], data: dict) -> None:
+        folder = self._make(self.folder / "versions" / f"{run:04}" / "before")
+        for name, content in files.items():
+            (folder / name).write_bytes(content)
+        self._save_version(folder.parent, data)
+
+    def get_last_version(self) -> Version | None:
+        """Return the one before the last repair that was not undone."""
+        for folder in reversed(_list_numbered(self.folder / "versions")):
+            path = folder / _REPAIR
+            if not path.exists():
+                continue  # The run was cut before it changed anything.
+            data = json.loads(path.read_text("utf-8"))
+            if not data.get("is_undone"):
+                files = {p.name: p for p in sorted((folder / "before").iterdir())}
+                return Version(int(folder.name), files, data)
+        return None
+
+    def mark_undone(self, version: Version) -> None:
+        folder = self.folder / "versions" / f"{version.number:04}"
+        self._save_version(folder, {**version.data, "is_undone": True})
+
+    def _save_version(self, folder: Path, data: dict) -> None:
+        content = json.dumps(data, ensure_ascii=False).encode()
+        write_whole(folder / _REPAIR, content)
 
     # records
 

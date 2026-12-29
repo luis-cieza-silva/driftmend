@@ -8,6 +8,7 @@ import csv
 import hashlib
 import io
 import math
+import tempfile
 import time
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
@@ -24,6 +25,13 @@ from driftmend.check import (
 )
 from driftmend.compare import compare_files, compare_two, find_files, read_file
 from driftmend.outcome import BrokenExample, LastDelivery, Outcome, Run
+from driftmend.repair import (
+    NotRepairable,
+    Repair,
+    read_forms,
+    reads_as_it_is,
+    write_repair,
+)
 from driftmend.run_view import render
 from driftmend.state import KnownForm, State, write_whole
 
@@ -41,13 +49,15 @@ def run_script(
     out: Path,
     *,
     accept_doubts: bool = False,
+    fix: bool = False,
     earlier: Path | None = None,
     root: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Run:
     """Write the table of a file in `out`, or leave `out` as it was and say why.
 
-    It never changes the script or the file.
+    It never changes the file. It changes the script only with `fix`, if all that
+    changed is clear, and after testing the repair with a file of each form of before.
     """
     _find_out_problem(out)
     state = State(script, root)
@@ -64,7 +74,7 @@ def run_script(
     runner = _Runner(script, state, run.number, timeout)
     if earlier:
         runner.learn(run, earlier, file)
-    runner.decide(run, file, accept_doubts)
+    runner.decide(run, file, accept_doubts, fix)
     if run.outcome is Outcome.STOPPED and out.exists():
         run.last_delivery = _find_last_delivery(state.list_records(), run)
     run.seconds = round(time.monotonic() - start, 1)
@@ -122,6 +132,47 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
     return run
 
 
+def undo(script: Path, *, root: Path | None = None) -> Run:
+    """Put back the script that was there before the last repair."""
+    state = State(script, root)
+    version = state.get_last_version()
+    if version is None:
+        raise StateError("There is no repair to undo.")
+    script = script.resolve()
+    folder = state.folder / "versions" / f"{version.number:04}" / "before"
+    for name, value in version.data["hashes"].items():
+        path = script.parent / name
+        if not path.exists() or _hash(path) != value:
+            raise StateError(
+                f"{name} was edited after the repair, so it is not changed. The one of "
+                f"before is in {folder}."
+            )
+    number = state.start_run()
+    # First the script, which does not work without the other file.
+    for name in version.data["hashes"]:
+        path = script.parent / name
+        if name in version.files:
+            write_whole(path, version.files[name].read_bytes())
+        else:
+            path.unlink()
+    # The script does not read that form any more.
+    state.remove_form(version.data["form"])
+    state.clear_pending()
+    state.mark_undone(version)
+    run = Run(
+        number,
+        Outcome.UNDONE,
+        version.data["file"],
+        "",
+        changed=list(version.data["hashes"]),
+        when=_now(),
+        script_hash=_hash(script),
+        folder=str(state.folder),
+    )
+    _save(state, run)
+    return run
+
+
 class _Runner:
     def __init__(self, script: Path, state: State, number: int, timeout: float):
         self._script = script
@@ -129,7 +180,7 @@ class _Runner:
         self._number = number
         self._timeout = timeout
 
-    def decide(self, run: Run, file: Path, accept_doubts: bool) -> None:
+    def decide(self, run: Run, file: Path, accept_doubts: bool, fix: bool) -> None:
         forms = self._state.list_forms()
         near, is_same = _find_nearest(forms, file)
         before = near.last.file if near else file
@@ -148,6 +199,12 @@ class _Runner:
             and review.check.verdict is Verdict.NOT_SURE
             and not run.broken
         )
+        if fix and not (is_good or with_doubts):
+            try:
+                self._repair(run, file, forms, near, review)
+                return
+            except NotRepairable as problem:
+                run.repair_problem = str(problem)
         if table is None or not (is_good or with_doubts):
             data = {
                 "script_hash": run.script_hash,
@@ -166,6 +223,96 @@ class _Runner:
             run.outcome = Outcome.WITH_DOUBTS
         write_whole(Path(run.out), table)
         self._state.clear_pending()
+
+    def _repair(
+        self,
+        run: Run,
+        file: Path,
+        forms: list[KnownForm],
+        near: KnownForm | None,
+        review: Review,
+    ) -> None:
+        """Repair the script and deliver its table, only if the repair passes its test.
+
+        The script is not changed until then: the test uses a copy.
+        """
+        script = self._script.resolve()
+        known = read_forms(script)
+        if known and near:
+            # A form that was added is read as another one, so it cannot be the base.
+            plain = [f for f in forms if reads_as_it_is(f.last.file, known)]
+            base, _ = _find_nearest(plain, file)
+            if base is None:
+                raise NotRepairable("No file of the first form of the script is kept.")
+            if base.number != near.number:
+                near, review = base, self._review(base.last.file, file, forms)
+        if run.broken:
+            raise NotRepairable("The script does not read a file of before.")
+        if near is None or not review.check.is_clear:
+            raise NotRepairable("What changed is not clear.")
+        repair = write_repair(script, near.last.file, file, review.change, review.used)
+        table = self._test(repair, near.last.file, file, forms)
+        if _hash(script) != run.script_hash:
+            raise NotRepairable("The script was edited while it was being repaired.")
+        self._write(repair, script, file, table)
+        run.outcome = Outcome.REPAIRED
+        run.changed = [script.name, repair.forms_name]
+        run.script_hash = _hash(script)
+        run.compared_with = near.last.file.name
+        run.check = review.check
+        run.rows, run.has_table, run.is_new_form = _count_rows(table), True, True
+        write_whole(Path(run.out), table)
+        self._state.clear_pending()
+
+    def _test(
+        self, repair: Repair, before: Path, file: Path, forms: list[KnownForm]
+    ) -> bytes:
+        """Return the table of the new file. The repair is wrong if anything fails."""
+        script = self._script.resolve()
+        with tempfile.TemporaryDirectory() as folder:
+            copy = Path(folder, script.name)
+            copy.write_bytes(repair.script)
+            Path(folder, repair.forms_name).write_bytes(repair.forms)
+            review = review_script(
+                copy,
+                before,
+                file,
+                [form.example.file for form in forms],
+                folder=script.parent,
+                timeout=self._timeout,
+            )
+        broken, _ = _find_broken(forms, review.examples)
+        table = review.after.table
+        if broken:
+            raise NotRepairable(
+                f"With the repair, {broken[0].file} is not read as it was."
+            )
+        if table is None or review.check.verdict is not Verdict.NOT_AFFECTED:
+            raise NotRepairable(f"The repair did not pass its test. {_explain(review)}")
+        return table
+
+    def _write(self, repair: Repair, script: Path, file: Path, table: bytes) -> None:
+        """Keep the version of before, change the script and add the new form."""
+        forms_file = script.parent / repair.forms_name
+        before = {
+            path.name: path.read_bytes()
+            for path in (script, forms_file)
+            if path.exists()
+        }
+        form = self._state.add_form(self._number, file, table)
+        # First the script: undo puts them back in this order.
+        written = {script: repair.script, forms_file: repair.forms}
+        data = {
+            "file": file.name,
+            "form": form,
+            "hashes": {
+                path.name: hashlib.sha256(content).hexdigest()
+                for path, content in written.items()
+            },
+        }
+        self._state.add_version(self._number, before, data)
+        write_whole(forms_file, repair.forms)
+        write_whole(script, repair.script)
 
     def learn(self, run: Run, folder: Path, new: Path) -> None:
         """Keep an example of each form of the files of before.

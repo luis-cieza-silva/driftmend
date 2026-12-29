@@ -1,0 +1,253 @@
+import json
+
+import pytest
+from typer.testing import CliRunner
+
+from driftmend.cli import app
+from driftmend.outcome import Outcome
+from driftmend.repair import NotRepairable, _use_reader, name_forms_file
+from driftmend.run import StateError, run_script, undo
+from driftmend.run_view import render
+
+from .scripts import BY_NAME, BY_PLACE, make_rows, move_sales, write
+
+WITHOUT_HEADER = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, header=None)
+    return pd.DataFrame({"place": df.iloc[1:, 0], "sales": df.iloc[1:, 1]})
+"""
+
+
+class Report:
+    """A script, its files of each year and the table that is delivered."""
+
+    def __init__(self, folder):
+        self.folder = folder
+        self.script = folder / "transform.py"
+        self.forms = folder / "transform_forms.py"
+        self.out = folder / "table.csv"
+
+    def run(self, year, rows, sheet="Data", **options):
+        path = self.folder / f"{year}.xlsx"
+        write(path, rows, sheet)
+        return run_script(self.script, path, self.out, timeout=60, **options)
+
+    def start(self, code):
+        self.script.write_text(code)
+        assert self.run(2022, make_rows()).outcome is Outcome.FIRST
+
+    def read_sales(self):
+        return [line.split(",")[1] for line in self.out.read_text().splitlines()[1:]]
+
+
+@pytest.fixture
+def report(tmp_path):
+    return Report(tmp_path)
+
+
+def use_other_name(rows, name="DEPARTMENT "):
+    return [[name, *rows[0][1:]], *rows[1:]]
+
+
+SALES = [str((n + 2) * 10 + 7) for n in range(8)]
+
+
+@pytest.mark.parametrize(
+    ("code", "rows", "sheet"),
+    [
+        pytest.param(BY_NAME, use_other_name(make_rows(more=7)), "Data", id="name"),
+        pytest.param(BY_NAME, make_rows(more=7), "Data 2023", id="sheet"),
+        pytest.param(BY_PLACE, move_sales(make_rows(more=7)), "Data", id="place"),
+        pytest.param(
+            WITHOUT_HEADER,
+            [["A report"], [], *move_sales(make_rows(more=7))],
+            "Data",
+            id="rows",
+        ),
+    ],
+)
+def test_it_repairs_what_is_clear_and_still_reads_the_file_before(
+    report, code, rows, sheet
+):
+    report.start(code)
+    before = report.out.read_bytes()
+
+    run = report.run(2023, rows, sheet, fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales() == SALES
+    assert "from transform_forms import read_known" in report.script.read_text()
+    assert report.run(2022, make_rows()).outcome is Outcome.DELIVERED
+    assert report.out.read_bytes() == before
+
+
+def test_without_fix_it_only_says_that_it_can_be_repaired(report):
+    report.start(BY_NAME)
+
+    run = report.run(2023, use_other_name(make_rows()))
+
+    assert run.outcome is Outcome.STOPPED
+    assert "use --fix" in render(run)
+    assert report.script.read_text() == BY_NAME
+
+
+def test_it_does_not_repair_a_doubt(report):
+    report.start(BY_NAME)
+    table = report.out.read_bytes()
+
+    run = report.run(2023, use_other_name(make_rows(), "Place of birth"), fix=True)
+
+    assert run.outcome is Outcome.STOPPED
+    assert "It was not repaired. What changed is not clear." in render(run)
+    assert report.script.read_text() == BY_NAME
+    assert not report.forms.exists()
+    assert report.out.read_bytes() == table
+
+
+def test_a_repair_that_fails_its_test_changes_nothing(report):
+    # It looks at the name in the file by itself, so the new function is not enough.
+    code = BY_NAME.replace(
+        '    df = df[["Dep',
+        "    top = pd.read_excel(path, sheet_name=0, nrows=1)\n"
+        "    assert top.columns[0] == df.columns[0]\n"
+        '    assert "2023" not in path\n'
+        '    df = df[["Dep',
+    )
+    report.start(code)
+
+    run = report.run(2023, use_other_name(make_rows()), fix=True)
+
+    assert run.outcome is Outcome.STOPPED
+    assert "did not pass its test" in run.repair_problem
+    assert report.script.read_text() == code
+    assert not report.forms.exists()
+
+
+def test_a_second_repair_adds_another_form(report):
+    report.start(BY_NAME)
+    report.run(2023, use_other_name(make_rows(more=3)), fix=True)
+
+    rows = move_sales(use_other_name(make_rows(more=7), "department"))
+    run = report.run(2024, rows, "Data 2024", fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales() == SALES
+    assert report.script.read_text().count("import read_known") == 1
+    for year, name in ((2022, "Department"), (2023, "DEPARTMENT ")):
+        again = report.run(year, use_other_name(make_rows(more=5), name))
+        assert again.outcome is Outcome.DELIVERED, render(again)
+
+
+def test_undo_goes_back_one_repair_each_time(report):
+    report.start(BY_NAME)
+    report.run(2023, use_other_name(make_rows()), fix=True)
+    first = report.script.read_bytes(), report.forms.read_bytes()
+    report.run(2024, use_other_name(make_rows(), "department"), fix=True)
+
+    undo(report.script)
+    assert (report.script.read_bytes(), report.forms.read_bytes()) == first
+
+    run = undo(report.script)
+    assert run.outcome is Outcome.UNDONE
+    assert report.script.read_text() == BY_NAME
+    assert not report.forms.exists()
+    with pytest.raises(StateError, match="no repair"):
+        undo(report.script)
+    assert report.run(2025, make_rows()).outcome is Outcome.DELIVERED
+
+
+def test_undo_does_not_lose_what_was_edited_later(report):
+    report.start(BY_NAME)
+    report.run(2023, use_other_name(make_rows()), fix=True)
+    edited = report.script.read_text() + "\n# mine\n"
+    report.script.write_text(edited)
+
+    with pytest.raises(StateError, match=r"transform\.py was edited"):
+        undo(report.script)
+
+    assert report.script.read_text() == edited
+
+
+def test_it_does_not_write_over_a_file_of_the_user(report):
+    report.start(BY_NAME)
+    report.forms.write_text("MINE = 1\n")
+
+    run = report.run(2023, use_other_name(make_rows()), fix=True)
+
+    assert run.outcome is Outcome.STOPPED
+    assert "is already another file" in run.repair_problem
+    assert report.forms.read_text() == "MINE = 1\n"
+
+
+def test_the_copy_that_is_tested_finds_the_modules_of_the_script(report):
+    (report.folder / "names.py").write_text('NAMES = ["Department", "Sales"]\n')
+    code = BY_NAME.replace("import pandas", "from names import NAMES\nimport pandas")
+    report.start(code.replace("df = df[[", "df = df[NAMES]\n    df = df[["))
+
+    run = report.run(2023, use_other_name(make_rows()), fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+
+
+def test_the_commands(report):
+    report.start(BY_NAME)
+    write(report.folder / "2023.xlsx", use_other_name(make_rows()))
+    script = str(report.script)
+    file = str(report.folder / "2023.xlsx")
+
+    fixed = CliRunner().invoke(
+        app, ["run", script, file, "--out", str(report.out), "--fix", "--json"]
+    )
+    undone = CliRunner().invoke(app, ["undo", script])
+    again = CliRunner().invoke(app, ["undo", script])
+
+    assert fixed.exit_code == 0
+    assert json.loads(fixed.output)["outcome"] == "repaired"
+    assert json.loads(fixed.output)["changed"] == ["transform.py", "transform_forms.py"]
+    assert undone.exit_code == 0
+    assert "Repair undone" in undone.output
+    assert again.exit_code == 1
+
+
+# the script
+
+
+@pytest.mark.parametrize(
+    ("code", "problem"),
+    [
+        ("import pandas as pd\npd.read_excel(p, usecols=[0])", "usecols"),
+        ("import pandas as pd\npd.read_excel(p, header=[0, 1])", "several header"),
+        ("import pandas as pd\npd.read_excel(p, sheet_name=None)", "all the sheets"),
+        ("import pandas as pd\npd.read_excel(p, **options)", "one by one"),
+        ("import pandas as pd\npd.ExcelFile(p).parse(0)", "ExcelFile"),
+        ("import polars as pl\npl.read_excel(p)", "does not call"),
+        ("def f(:", "not Python"),
+    ],
+)
+def test_what_it_does_not_know_how_to_repair(code, problem):
+    with pytest.raises(NotRepairable, match=problem):
+        _use_reader(code.encode(), "t_forms")
+
+
+def test_it_changes_only_the_reading_and_keeps_the_line_ends():
+    code = 'import pandas\r\nx = "ñ"; y = pandas.read_excel(p)\r\n'
+
+    assert _use_reader(code.encode(), "t_forms").decode() == (
+        "import pandas\r\n\r\nfrom t_forms import read_known\r\n"
+        'x = "ñ"; y = read_known(p)\r\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("transform.py", "transform_forms.py"),
+        ("my-script.py", "my_script_forms.py"),
+        ("2024.py", "_2024_forms.py"),
+    ],
+)
+def test_the_name_of_the_file_of_the_forms_can_be_imported(tmp_path, name, expected):
+    assert name_forms_file(tmp_path / name) == expected

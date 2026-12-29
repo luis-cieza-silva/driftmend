@@ -28,6 +28,7 @@ from driftmend.outcome import Outcome, Run
 from driftmend.read import read_book
 from driftmend.run import StateError, run_script
 from driftmend.run import accept as accept_table
+from driftmend.run import undo as undo_repair
 from driftmend.run_view import as_data as run_as_data
 from driftmend.run_view import render as render_run
 from driftmend.run_view import tell as tell_run
@@ -325,6 +326,15 @@ def run(
             "wrong, it always stops.",
         ),
     ] = False,
+    fix: Annotated[
+        bool,
+        typer.Option(
+            "--fix",
+            metavar=_FLAG,
+            help="Repair the script if all that changed is clear. The repair is tested "
+            "with a file of each form of before. Use undo to go back.",
+        ),
+    ] = False,
     earlier: Annotated[
         Path | None,
         typer.Option(
@@ -343,7 +353,8 @@ def run(
 ) -> None:
     """Deliver the table of a script, or stop if the file changed and it would be wrong.
 
-    If it stops, the table of before stays as it was. It never changes the script.
+    If it stops, the table of before stays as it was. It changes the script only with
+    --fix.
     """
     try:
         if for_ai and as_json:
@@ -353,6 +364,7 @@ def run(
             file,
             out,
             accept_doubts=accept_doubts,
+            fix=fix,
             earlier=earlier,
             root=state,
             timeout=timeout,
@@ -385,6 +397,28 @@ def accept(
         if for_ai and as_json:
             raise StateError("Use --ai or --json, not both.")
         result = accept_table(script, root=state)
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    _show_run(result, for_ai, as_json)
+
+
+@app.command(
+    epilog="""Examples:
+
+  driftmend undo transform.py"""
+)
+def undo(
+    script: _Script,
+    state: _StateFolder = None,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Put back the script that was there before the last repair of run --fix."""
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = undo_repair(script, root=state)
     except StateError as error:
         typer.echo(f"Error: {error}", err=True)
         raise typer.Exit(code=1) from error

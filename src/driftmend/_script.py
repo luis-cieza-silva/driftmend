@@ -182,11 +182,12 @@ def mix_value(value: object, position: int) -> object:
 
 
 class _Script:
-    def __init__(self, path: Path, workbooks: _Workbooks):
+    def __init__(self, path: Path, workbooks: _Workbooks, folder: str = ""):
         self._path = path
         self._workbooks = workbooks
         self.runs = 0
-        sys.path.insert(0, str(path.parent))
+        # A copy that is tested in another folder needs what is next to the real one.
+        sys.path[:0] = [str(path.parent), *([folder] if folder else [])]
         spec = importlib.util.spec_from_file_location("transform_script", path)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
@@ -478,7 +479,7 @@ def examine(request: dict) -> dict:
     answer: dict = {"tables": {}}
     script = plain = None
     try:
-        script = _Script(Path(request["script"]), workbooks)
+        script = _Script(Path(request["script"]), workbooks, request["folder"])
         for name, (file, path) in request["tables"].items():
             try:
                 table = script.make_table(file)
