@@ -23,7 +23,7 @@ from xltidy.check import (
     review_script,
 )
 from xltidy.compare import compare_files, compare_two, find_files, read_file
-from xltidy.outcome import BrokenExample, Outcome, Run
+from xltidy.outcome import BrokenExample, LastDelivery, Outcome, Run
 from xltidy.run_view import render
 from xltidy.state import KnownForm, State, write_whole
 
@@ -65,6 +65,8 @@ def run_script(
     if earlier:
         runner.learn(run, earlier, file)
     runner.decide(run, file, accept_doubts)
+    if run.outcome is Outcome.STOPPED and out.exists():
+        run.last_delivery = _find_last_delivery(state.list_records(), run)
     run.seconds = round(time.monotonic() - start, 1)
     _save(state, run)
     return run
@@ -210,6 +212,19 @@ class _Runner:
         )
         self._state.set_last(number, self._number, file)
         return number
+
+
+def _find_last_delivery(records: list[dict], run: Run) -> LastDelivery | None:
+    """Find the last table delivered where this run had to write its own."""
+    stops = 1
+    for record in reversed(records):
+        # A run that was cut does not say where it was going to write.
+        if record["number"] >= run.number or record.get("out") != run.out:
+            continue
+        if record["outcome"] != Outcome.STOPPED:
+            return LastDelivery(record["file"], record["when"], stops)
+        stops += 1
+    return None
 
 
 def _find_nearest(forms: list[KnownForm], file: Path) -> tuple[KnownForm | None, bool]:

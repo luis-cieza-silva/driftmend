@@ -22,6 +22,11 @@ def tell(run: Run) -> list[Line]:
     lines = [_tell_outcome(run)]
     if run.outcome is Outcome.STOPPED:
         lines.append(Line(f"{_shorten(run.out)} is as it was before.", 1))
+        if last := run.last_delivery:
+            text = f"Last delivered there: {last.file}, on {last.when[:10]}."
+            if last.stops > 1:
+                text += f" Stopped {last.stops} times since then."
+            lines.append(Line(text, 1))
     if run.compared_with:
         lines.append(Line(f"Compared with {run.compared_with}.", 1))
     lines += _tell_earlier(run)
