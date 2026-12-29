@@ -6,6 +6,7 @@ from datetime import date
 import pytest
 from typer.testing import CliRunner
 
+from xltidy._script import read_figure
 from xltidy.check import Kind, Verdict, check_script
 from xltidy.cli import app
 from xltidy.usage import read_usage
@@ -13,9 +14,11 @@ from xltidy.usage import read_usage
 from .scripts import (
     BY_NAME,
     BY_PLACE,
+    ONLY_NUMBERS,
     PLACES,
     make_rows,
     move_sales,
+    save_as_text,
     write,
 )
 
@@ -199,6 +202,99 @@ def test_damaged_letters_in_a_column_that_the_script_does_not_use(check):
 
     assert result.verdict is Verdict.NOT_AFFECTED
     assert any("does not use that column" in text for text in result.harmless)
+
+
+@pytest.mark.parametrize("how", [str, "{:,}.0".format, " {} ".format])
+def test_figures_as_text_that_the_script_leaves_out(check, how):
+    after = save_as_text(make_rows(more=2000), (2, 1), (5, 1), how=how)
+
+    result = check(ONLY_NUMBERS, make_rows(), after)
+
+    assert result.verdict is Verdict.AFFECTED
+    (finding,) = result.findings
+    assert finding.kind is Kind.TEXT
+    assert 'In "Sales", 2 figures are saved as text (B3 and B6)' in finding.text
+
+
+def test_figures_as_text_that_make_the_script_stop(check):
+    code = BY_NAME.replace(
+        '    df = df[["', '    df["Sales"] = df["Sales"] / 2\n    df = df[["'
+    )
+
+    # pandas converts "2074" by itself, and not "2,074".
+    after = save_as_text(make_rows(more=2000), (4, 1), how="{:,}".format)
+
+    result = check(code, make_rows(), after)
+
+    assert result.error.type == "TypeError"
+    (finding,) = result.findings
+    assert "1 figure is saved as text (B5)" in finding.text
+    assert finding.lines
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        # It converts them, or writes the same in the CSV.
+        BY_PLACE.replace("df.iloc[:, 1]", "pd.to_numeric(df.iloc[:, 1])"),
+        BY_PLACE,
+    ],
+)
+def test_figures_as_text_that_are_read_well(check, code):
+    after = save_as_text(make_rows(more=7), (2, 1), (5, 1))
+
+    result = check(code, make_rows(), after)
+
+    assert result.verdict is Verdict.NOT_AFFECTED
+
+
+def test_figures_as_text_next_to_a_code_that_has_to_be_text(check):
+    code = ONLY_NUMBERS.replace("df[0]", 'df[0].map(lambda code: code + "-PE")')
+    places = [str(number) for number in range(10, 18)]
+    after = save_as_text(make_rows(places=places, more=7), (2, 1))
+
+    result = check(code, make_rows(places=places), after)
+
+    (finding,) = result.findings
+    assert "1 figure is saved as text (B3)" in finding.text
+
+
+def test_figures_as_text_that_do_not_matter(check):
+    """In a column that is not used, or that were already so in the file before."""
+    unused = check(
+        ONLY_NUMBERS, make_rows(), save_as_text(make_rows(more=7), (2, 2), (5, 2))
+    )
+    already = check(
+        ONLY_NUMBERS,
+        save_as_text(make_rows(), (3, 1)),
+        save_as_text(make_rows(more=7), (3, 1)),
+    )
+
+    assert unused.verdict is Verdict.NOT_AFFECTED
+    assert already.verdict is Verdict.NOT_AFFECTED
+
+
+@pytest.mark.parametrize(
+    ("text", "figure"),
+    [
+        ("2074", 2074),
+        (" -3.5 ", -3.5),
+        (".5", 0.5),
+        ("0", 0),
+        ("2,074", 2074),
+        ("1 234 567", 1234567),
+        ("12,5", 12.5),
+        ("0123", None),
+        ("2023-24", None),
+        ("n.d.", None),
+        ("-", None),
+        ("", None),
+        ("5 (a)", None),
+        (7, None),
+    ],
+)
+def test_the_figure_of_a_text(text, figure):
+    assert read_figure(text) == figure
 
 
 def test_another_name_is_not_clear(check):

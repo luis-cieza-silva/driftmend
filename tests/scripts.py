@@ -24,6 +24,16 @@ def transform(path):
     return pd.DataFrame({"place": df.iloc[:, 0], "sales": df.iloc[:, 1]})
 """
 
+ONLY_NUMBERS = """
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, header=None)
+    df = df[df[1].map(lambda value: isinstance(value, (int, float)))]
+    return pd.DataFrame({"place": df[0], "sales": df[1].astype(float)})
+"""
+
 
 def make_rows(header=HEADER, places=PLACES, more=0):
     """The figures of each file are others, as in a report of another year."""
@@ -49,3 +59,10 @@ def write(path, rows, sheet="Data"):
 def move_sales(rows):
     """Put a new column before the sales."""
     return [[row[0], "Region" if not n else n, *row[1:]] for n, row in enumerate(rows)]
+
+
+def save_as_text(rows, *places, how=str):
+    rows = [list(row) for row in rows]
+    for row, column in places:
+        rows[row][column] = how(rows[row][column])
+    return rows

@@ -26,6 +26,8 @@ TIMEOUT = 300
 _ALIKE_NAME = 0.5
 _PROGRAM = "import xltidy._script as script\nscript.main()"
 _WHOLE = ["*"]
+# Cells that are named. Of the others, only how many.
+_MAX_CELLS = 5
 _SIDES = "start", "end"
 
 
@@ -46,6 +48,8 @@ class Kind(StrEnum):
     PERIOD = "period"
     UNIT = "unit"
     LETTERS = "letters"
+    # Some figures are saved as text, and the script does not read them as numbers.
+    TEXT = "text"
     ROWS = "rows"
     # The table of the script is not like the one before.
     TABLE = "table"
@@ -241,7 +245,7 @@ def judge(change: FileChange, usage: Usage, answer: dict) -> Check:
             runs,
         )
     error = _read_error(answer["error"]) if "error" in answer else None
-    judged = _Judge(change, usage, before, after)
+    judged = _Judge(change, usage, before, after, answer.get("misread", {}))
     judged.review()
     findings = sorted(
         dict.fromkeys(judged.findings), key=lambda f: (not f.is_sure, f.lines or (0,))
@@ -260,13 +264,20 @@ def _read_error(data: dict) -> ScriptError:
 
 class _Judge:
     def __init__(
-        self, change: FileChange, usage: Usage, before: dict, after: dict | None
+        self,
+        change: FileChange,
+        usage: Usage,
+        before: dict,
+        after: dict | None,
+        misread: dict,
     ):
         self._change = change
         self._usage = usage
         self._before = before
         # None if the script stopped with the new file.
         self._after = after
+        # Only if it stopped: the figures saved as text that are the reason.
+        self._misread = misread
         self.findings: list[Finding] = []
         self.harmless: list[str] = []
 
@@ -310,6 +321,8 @@ class _Judge:
             text = f'The unit was "{units[0]}", and now it is "{units[1]}".'
             self._add(Kind.UNIT, text)
         self._review_letters(sheet, used, read)
+        misread = read["misread"] if read else self._misread.get(now, {})
+        self._review_figures(sheet, used["misread"], misread)
         _Columns(self, sheet, used, read).review()
 
     def _review_letters(
@@ -338,6 +351,31 @@ class _Judge:
         elif sheet.damaged:
             text = tell_damaged(sheet.damaged)
             self.harmless.append(f"{text} The script does not use that column.")
+
+    def _review_figures(self, sheet: SheetChange, before: dict, now: dict) -> None:
+        """Look for the figures saved as text that the script leaves out or reads badly.
+
+        If it was already so in the file before, that table was taken as a good one.
+        """
+        pairs = {pair.after.index: pair.before for pair in sheet.pairs}
+        for index, rows in now.items():
+            column = pairs.get(int(index))
+            if column and str(column.index) in before:
+                continue
+            cells = [f"{_letter(int(index))}{row}" for row in rows[:_MAX_CELLS]]
+            if more := len(rows) - len(cells):
+                cells.append(f"{more:,} more")
+            *first, last = cells
+            where = f"{', '.join(first)} and {last}" if first else last
+            name = _quote(column) if column else f"column {_letter(int(index))}"
+            is_one = len(rows) == 1
+            text = (
+                f"In {name}, {len(rows):,} figure{' is' if is_one else 's are'} saved "
+                f"as text ({where}), and the script does not read "
+                f"{'it as a number' if is_one else 'them as numbers'}."
+            )
+            lines = self._usage.find_name(column) if column else ()
+            self._add(Kind.TEXT, text, lines)
 
     def _is_only_sheet(self, sheet: SheetChange) -> bool:
         """Tell whether no other new sheet has the same columns."""
