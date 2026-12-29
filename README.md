@@ -49,6 +49,7 @@ What changed in sales_2024.xlsx (before: sales_2023.xlsx)
 Columns are found by their names, with all the lines of the header, and not by their letters. If a name changes, `compare` also looks at the texts of the column:
 
 - **The same column:** "Department" is now "Dept.", and the texts are the same.
+- **The same column too:** there is a new title over "Sales", such as "All stores", and no other column has that name. If the title says a unit or a percentage, it is to check.
 - **To check:** the name has other words, such as "Dept. of destination", or several new columns have the same texts, or the column has figures, which change every time.
 - **Another column:** "Dept. in charge" took its place and has other texts. Then one is gone and the other is new.
 

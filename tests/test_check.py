@@ -671,3 +671,16 @@ def test_pandas_is_not_needed_to_start():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert output.stdout.strip() == "False"
+
+
+def test_codes_are_not_figures_saved_as_text(check):
+    # "3113,4" is a list of two codes in a column that has others, and not a decimal.
+    codes = ["31-33", "3111,7,8", "3112,5", "3113,4", 3121, 3122, 3131, 3132]
+    # In the file before they are written with spaces, so only the new one has them.
+    spaced = [c.replace(",", ", ") if isinstance(c, str) else c for c in codes]
+    before = make_rows(places=spaced)
+    after = make_rows(places=codes, more=7)
+
+    result = check(BY_PLACE, before, after)
+
+    assert not [f for f in result.findings if f.kind is Kind.TEXT]

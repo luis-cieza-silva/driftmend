@@ -904,3 +904,44 @@ def test_a_repeated_name_is_not_sure_if_there_are_more_or_fewer(tmp_path):
     comparison, sheet = compare_columns(tmp_path, *after, before=before)
     assert len(sheet.find_doubtful(Doubt.REPEATED)) == 2
     assert "Same name as others: 2 columns" in render(comparison)
+
+
+# A title of a group that is new or is gone
+
+
+def pair_poverty(folder, before, after):
+    _, change = compare_tables(folder, before, after)
+    [sheet] = change.sheets
+    return next(p for p in sheet.pairs if p.before.names[-1] == "Poverty Percent")
+
+
+@pytest.mark.parametrize("is_new", [True, False])
+def test_a_new_title_over_a_column_does_not_make_it_another_one(tmp_path, is_new):
+    plain = make_table(["Place", "People", "Poverty Percent"])
+    titled = [[None, None, "All Ages"], *plain]
+    tables = (plain, titled) if is_new else (titled, plain)
+
+    assert pair_poverty(tmp_path, *tables).is_sure
+
+
+@pytest.mark.parametrize(
+    ("title", "header"),
+    [
+        pytest.param("In thousands", ["Place", "People", "Poverty Percent"], id="unit"),
+        pytest.param("% of all", ["Place", "People", "Poverty Percent"], id="percent"),
+        pytest.param(
+            "All Ages",
+            ["Place", "Poverty Percent", "Poverty Percent"],
+            id="two with that name",
+        ),
+    ],
+)
+def test_a_new_title_is_a_doubt_if_it_can_be_another_column(tmp_path, title, header):
+    before = make_table(["Place", "People", "Poverty Percent"])
+    after = [[None, None, title], *make_table(header)]
+
+    _, change = compare_tables(tmp_path, before, after)
+
+    pairs = change.sheets[0].pairs
+    found = [p for p in pairs if p.before.names[-1] == "Poverty Percent"]
+    assert not any(pair.is_sure and pair.after.group for pair in found)

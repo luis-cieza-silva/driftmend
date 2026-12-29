@@ -25,6 +25,8 @@ _MAX_MESSAGE = 2_000
 # A figure that somebody typed or exported as text. With a zero before, it is a code.
 _PLAIN_FIGURE = re.compile(r"[-+]?(0|[1-9]\d*)?(\.\d+)?")
 _THOUSANDS = re.compile(r"[-+]?[1-9]\d{0,2}([, ]\d{3})+(\.\d+)?")
+# A range or a list, such as "31-33" or "3111,7,8". A column with one has codes.
+_CODES = re.compile(r"\d+(\s*[-,/–]\s*\d+)+")
 _DECIMAL_COMMA = re.compile(r"[-+]?(0|[1-9]\d*),\d+")
 # The table of the script has other columns, other rows or could not be made.
 _WHOLE = "*"
@@ -381,10 +383,14 @@ def _find_misread(
     """
     cells = workbooks.get_cells(sheet)
     places: dict[int, list[int]] = {}
+    codes = set()
     for row in data:
         for column, value in enumerate(cells[row]):
             if read_figure(value) is not None:
                 places.setdefault(column, []).append(row)
+            elif isinstance(value, str) and _CODES.fullmatch(value.strip()):
+                codes.add(column)
+    places = {column: rows for column, rows in places.items() if column not in codes}
 
     def matters(columns: list[int]) -> bool | None:
         """Tell whether the table is another one. None if the script stops."""
