@@ -43,7 +43,7 @@ Stopped with febrero.xlsx: the script does not read well the new file.
   tabla.csv is as it was before.
 
 What affects it
-  Line 6: "Producto" is now "Productos" (8 of 8 texts are the same).
+  Line 7: "Producto" is now "Productos" (8 of 8 texts are the same).
     Clear: there is one way to repair it.
 ```
 
