@@ -452,7 +452,7 @@ def test_the_commands(report, monkeypatch):
     report.write(2024, make_rows(["Department", "Total income", "Cost"], more=9))
     use("run", script, "2022.xlsx", "--out", "table.csv")
     asked = use("run", script, "2024.xlsx", "--out", "table.csv", "--ai")
-    assert "driftmend confirm by_name.py" in asked.output
+    assert "drm confirm by_name.py" in asked.output
     confirmed = use("confirm", script, "--json")
     assert confirmed.exit_code == 0
     assert json.loads(confirmed.output)["outcome"] == "repaired"

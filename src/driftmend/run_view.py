@@ -120,7 +120,7 @@ def _tell_guesses(run: Run) -> list[Line]:
         lines.append(
             Line(
                 f"If {'it is' if is_one else 'all of them are'}, use: "
-                f"driftmend confirm {script}",
+                f"drm confirm {script}",
                 1,
             )
         )
@@ -147,7 +147,7 @@ def _tell_what_to_do(run: Run) -> list[Line]:
             Line("What was repaired", style="bold"),
             Line(f"{script} now reads the file with read_known, of {forms}.", 1),
             Line("It also reads the files of before. Keep both files together.", 1),
-            Line(f"To go back to the script of before: driftmend undo {script}", 1),
+            Line(f"To go back to the script of before: drm undo {script}", 1),
         ]
     if run.outcome is not Outcome.STOPPED:
         return []

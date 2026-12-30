@@ -48,9 +48,7 @@ def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, co
     text = read_help(command) if command else read_help()
     title = "Examples:" if command else "How to use it:"
     lines = text.partition(title)[2].splitlines()
-    examples = [
-        line[line.index("driftmend ") :] for line in lines if "driftmend " in line
-    ]
+    examples = [line[line.index("drm ") :] for line in lines if "drm " in line]
 
     assert examples
     for example in examples:

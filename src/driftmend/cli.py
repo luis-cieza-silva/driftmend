@@ -1,4 +1,4 @@
-"""The `driftmend` command."""
+"""The `drm` command, also called `driftmend`."""
 
 import json
 from pathlib import Path
@@ -76,17 +76,21 @@ _AsJson = Annotated[
 @app.callback(
     epilog="""How to use it:
 
-  1. See what a file has:              driftmend inspect report.xlsx
-  2. See what changed between files:   driftmend compare 2023.xlsx 2024.xlsx
+  1. See what a file has:              drm inspect report.xlsx
+  2. See what changed between files:   drm compare 2023.xlsx 2024.xlsx
   3. See if it affects your script:
 
-     driftmend check transform.py --before 2023.xlsx --after 2024.xlsx
+     drm check transform.py --before 2023.xlsx --after 2024.xlsx
 
   4. Get the table, only if it can be trusted:
 
-     driftmend run transform.py 2024.xlsx --out table.csv
+     drm run transform.py 2024.xlsx --out table.csv
 
-To see the options of a command: driftmend compare --help"""
+  5. If it stopped, read what it says: use run --fix, confirm or accept.
+
+An AI agent should add --ai, and ask the user before it uses confirm or accept.
+
+To see the options of a command: drm compare --help"""
 )
 def main() -> None:
     """Find what changed in the Excel files that your scripts read."""
@@ -95,9 +99,9 @@ def main() -> None:
 @app.command(
     epilog="""Examples:
 
-  driftmend inspect report.xlsx
-  driftmend inspect report.xlsx --list-sheets
-  driftmend inspect report.xlsx --sheet "Table 1" --range A1:F40"""
+  drm inspect report.xlsx
+  drm inspect report.xlsx --list-sheets
+  drm inspect report.xlsx --sheet "Table 1" --range A1:F40"""
 )
 def inspect(
     file: _File,
@@ -204,9 +208,9 @@ def inspect(
 @app.command(
     epilog="""Examples:
 
-  driftmend compare reports/
-  driftmend compare 2023.xlsx 2024.xlsx
-  driftmend compare reports/ --ai
+  drm compare reports/
+  drm compare 2023.xlsx 2024.xlsx
+  drm compare reports/ --ai
 
 The exit code is 0 if all have the same form, 1 if something changed, and 2 if a file
 could not be compared."""
@@ -257,7 +261,7 @@ def compare(
 @app.command(
     epilog="""Examples:
 
-  driftmend check transform.py --before 2023.xlsx --after 2024.xlsx
+  drm check transform.py --before 2023.xlsx --after 2024.xlsx
 
 The script needs a function transform(path) that reads one Excel file with pandas and
 returns a DataFrame. It has to do nothing else, because it runs many times. It runs in
@@ -304,12 +308,12 @@ def check(
 @app.command(
     epilog="""Examples:
 
-  driftmend run transform.py 2024.xlsx --out table.csv
-  driftmend run transform.py 2024.xlsx --out table.csv --earlier reports/
+  drm run transform.py 2024.xlsx --out table.csv
+  drm run transform.py 2024.xlsx --out table.csv --earlier reports/
 
 In a cron, load the table only if it was delivered:
 
-  driftmend run transform.py new.xlsx --out table.csv && python load.py
+  drm run transform.py new.xlsx --out table.csv && python load.py
 
 The exit code is 0 if the table was delivered, 1 if it stopped because the table would
 be wrong, and 2 if it is not sure. The script needs the same as for check."""
@@ -382,7 +386,7 @@ def run(
 @app.command(
     epilog="""Examples:
 
-  driftmend accept transform.py"""
+  drm accept transform.py"""
 )
 def accept(
     script: _Script,
@@ -407,7 +411,7 @@ def accept(
 @app.command(
     epilog="""Examples:
 
-  driftmend confirm transform.py"""
+  drm confirm transform.py"""
 )
 def confirm(
     script: _Script,
@@ -438,7 +442,7 @@ def confirm(
 @app.command(
     epilog="""Examples:
 
-  driftmend undo transform.py"""
+  drm undo transform.py"""
 )
 def undo(
     script: _Script,
@@ -460,7 +464,7 @@ def undo(
 @app.command(
     epilog="""Examples:
 
-  driftmend history transform.py"""
+  drm history transform.py"""
 )
 def history(
     script: _Script, state: _StateFolder = None, as_json: _AsJson = False
@@ -476,8 +480,8 @@ def history(
 @app.command(
     epilog="""Examples:
 
-  driftmend show transform.py
-  driftmend show transform.py 12"""
+  drm show transform.py
+  drm show transform.py 12"""
 )
 def show(
     script: _Script,

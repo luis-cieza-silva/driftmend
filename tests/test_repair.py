@@ -389,7 +389,7 @@ def test_it_asks_and_repairs_only_after_it_is_confirmed(report, fix):
     text = render(run)
     assert '"Sales" (column B)' in text
     assert 'seems to be now "Total income" (column B)' in text
-    assert "driftmend confirm transform.py" in text
+    assert "drm confirm transform.py" in text
 
     run = confirm(report.script)
 

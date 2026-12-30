@@ -58,7 +58,7 @@ class Screen:
                 self._title(f"First rows of {_one_line(sheet['name'])}")
                 left_out = sample["cells_left_out"]
                 self._show_cells(sample["cells"], max(left_out.values(), default=0))
-                command = ["driftmend", "inspect", path, "--sheet", sheet["name"]]
+                command = ["drm", "inspect", path, "--sheet", sheet["name"]]
                 self._print("To see all its cells:", style="dim")
                 self._print_whole(f"  {_one_line(shlex.join(command))}", style="dim")
                 self._print()

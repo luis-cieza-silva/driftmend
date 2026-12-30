@@ -1,23 +1,102 @@
 # driftmend
 
-A script reads an Excel report that comes out every month or every year. One day the report changes, and the script fails, or takes other figures without an error. driftmend finds what changed.
+**Your script reads an Excel report that comes out again and again. One day the report changes, and the script fails, or gives a wrong table without an error. driftmend finds what changed, stops the wrong table, and can repair the script.**
 
-- `compare` says which files of a report changed their form, and what changed.
-- `check` says if what changed affects your script, and in which line.
-- `run` delivers the table of your script, or stops if it would be wrong. With `--fix`, it repairs the script if the change is clear.
-- `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
+[Español](#español) · [For coding agents](#for-coding-agents) · [Changelog](https://github.com/luis-cieza-silva/driftmend/blob/main/CHANGELOG.md)
 
-It works in the terminal, for people, for programs and for AI agents. It does not change your Excel files and does not use AI. It changes your script only if you ask for it with `--fix`.
+It works in the terminal, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it, with `--fix` or `confirm`.
 
 **Status:** early development. The commands can still change.
+
+## Install
+
+It needs Python 3.12 or newer.
+
+```
+pip install driftmend
+```
+
+The command is `drm`. `driftmend` does the same, if another program already uses that name.
+
+`check` and `run` execute your script, so install driftmend in the same Python environment as your script, with pandas and everything else that it uses. `compare` and `inspect` work without pandas.
+
+## Quick start
+
+**1. Your script needs a function `transform(path)`** that reads one Excel file with pandas, returns a DataFrame and does nothing else:
+
+```python
+# transform.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Sales")
+    return df[["Department", "Amount"]]
+```
+
+**2. Make the first table** with a file that the script reads well, and review it. The next files are compared with this one:
+
+```
+drm run transform.py 2023.xlsx --out table.csv
+```
+
+**3. Use the same command with each new file.** If the script still reads it well, you get the table. If not, `run` stops, says why, and `table.csv` stays as it was:
+
+```
+drm run transform.py 2024.xlsx --out table.csv
+```
+
+**4. If it stopped, choose what to do:**
+
+| What it says | What to do |
+|---|---|
+| What changed is clear | `drm run transform.py 2024.xlsx --out table.csv --fix` repairs the script |
+| "Is it the same data?" | Read the names. If it is, `drm confirm transform.py` repairs the script |
+| The table is right, after you reviewed it | `drm accept transform.py` delivers it |
+| Anything else | Correct the script by hand, and use `run` again |
+
+`drm undo transform.py` goes back to the script of before a repair.
+
+To only look, without changing or saving anything:
+
+| Command | What it says |
+|---|---|
+| `drm check transform.py --before 2023.xlsx --after 2024.xlsx` | If what changed affects your script, and in which line |
+| `drm compare reports/` | Which files of a report changed their form, and what changed |
+| `drm inspect report.xlsx` | What an Excel file contains, and what could lead to wrong data |
+
+## For coding agents
+
+Add `--ai` to any of these commands: `inspect`, `compare`, `check`, `run`, `accept`, `confirm` and `undo`. It prints plain text with exact values, without colors or shortened texts. For programs, use `--json`.
+
+No command waits for an answer while it runs. The exit code says what happened:
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `compare` | the same form | something changed | a file could not be compared |
+| `check` | the script is not affected | it is affected | it is not sure, or the command is wrong |
+| `run` | the table was delivered | it stopped: the table would be wrong | it stopped: it is not sure, or the command is wrong |
+
+You can paste this in the `AGENTS.md` or `CLAUDE.md` of your project:
+
+```markdown
+## Excel reports
+- Get the tables with `drm run <script> <file> --out <table>.csv --ai`, not by running the script alone.
+- If it stops, tell the user what changed. The table was not updated.
+- If it says that the change is clear, you can use `--fix`. Then show the user what changed in the script.
+- If it asks "Is it the same data?", ask the user. Never use `drm confirm`, `drm accept` or `--accept-doubts` on your own.
+- To see an Excel file, use `drm inspect <file> --ai`.
+```
+
+Asking the user matters: if two columns are not the same data, the table is wrong and no test can see it.
 
 ## Compare the files of a report
 
 A report that comes out every month or every year sometimes changes: a new column moves the others, a name is not the same, or the unit is another one. A script or a formula that worked then fails, or takes other figures without an error.
 
 ```
-driftmend compare reports/
-driftmend compare 2023.xlsx 2024.xlsx
+drm compare reports/
+drm compare 2023.xlsx 2024.xlsx
 ```
 
 Give it versions of the same report, as you download them, before cleaning them. It does not compare a file with its clean table.
@@ -66,7 +145,7 @@ The exit code is 0 if all the files have the same form, 1 if something changed, 
 ## Check if a change affects your script
 
 ```
-driftmend check transform.py --before 2023.xlsx --after 2024.xlsx
+drm check transform.py --before 2023.xlsx --after 2024.xlsx
 ```
 
 `--before` is a file that the script reads well, and `--after` is the new one. The script needs a function `transform(path)` that reads one Excel file with pandas and returns a DataFrame:
@@ -109,13 +188,13 @@ The exit code is 0 if the change does not affect the script, 1 if it does, and 2
 `run` is for a script that nobody watches, such as one in a cron:
 
 ```
-driftmend run transform.py 2024.xlsx --out table.csv
+drm run transform.py 2024.xlsx --out table.csv
 ```
 
 It does the same as `check`, against the last file that was read well. If all is well, it writes the table. If not, it stops with an error, says why, and leaves `table.csv` as it was. So the next step only happens with a good table:
 
 ```
-driftmend run transform.py new.xlsx --out table.csv && python load.py
+drm run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
@@ -137,12 +216,12 @@ What to do
 
 - **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
 - **The first table is the base.** Review it, because the next files are compared with that one.
-- **`driftmend accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
+- **`drm accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
 - **`--earlier reports/`** gives it the files of other years at the start. It goes from the newest to the oldest, keeps those that the script reads well and says why it left out the others.
 - **It does not review the values**, as `check` does not. If "Lima" is now "LIMA", those rows can be missing without a warning.
 - **`--accept-doubts`** delivers the table also if it is not sure. If it is sure that something is wrong, it always stops.
-- **`driftmend history transform.py`** lists the runs, and `driftmend show transform.py 12` shows what one of them said.
+- **`drm history transform.py`** lists the runs, and `drm show transform.py 12` shows what one of them said.
 
 All is kept in `.driftmend/`, next to the script, with copies of the Excel files. It has its own `.gitignore`, so it does not go to Git. Use `--state` to keep it in another folder. In a server, that folder has to stay between runs.
 
@@ -151,7 +230,7 @@ The exit code is 0 if the table was delivered, 1 if it stopped because it would 
 ### Repair the script
 
 ```
-driftmend run transform.py 2024.xlsx --out table.csv --fix
+drm run transform.py 2024.xlsx --out table.csv --fix
 ```
 
 If all that changed is clear, `--fix` repairs the script and delivers the table. It is clear if there is only one way to repair it: the sheet or a column has another name and it is sure which one it is, or a column is in another place.
@@ -166,7 +245,7 @@ df = read_known(path, sheet_name="Sales")
 
 - **Keep both files together.** The script does not need driftmend to use them.
 - **It is tested before your script changes.** With a copy, the new file has to be read with the right columns, and the file that is kept of each form has to give the same table as before. If not, your script stays as it was and `run` stops.
-- **`driftmend undo transform.py`** puts back the script of before the last repair. If you edited it after that, it changes nothing and says where the one of before is.
+- **`drm undo transform.py`** puts back the script of before the last repair. If you edited it after that, it changes nothing and says where the one of before is.
 - **It does not guess.** If a column is gone or has another unit, it stops and you decide. If a column may be another one, it asks you.
 - **It only repairs scripts that use `pd.read_excel`**, with one sheet and one line of names, and without `usecols`, `index_col`, `names` or `skipfooter`.
 - **Review the first table after a repair.** The test does not see everything: it does not review the values, as `check` does not.
@@ -177,15 +256,15 @@ If it is not sure that two columns are the same data, `run` stops and asks:
 Is it the same data?
   "Sales" (column B)
     seems to be now "Total income" (column B)
-  If it is, use: driftmend confirm transform.py
+  If it is, use: drm confirm transform.py
 ```
 
-**`driftmend confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.
+**`drm confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.
 
 ## Inspect a file
 
 ```
-driftmend inspect report.xlsx
+drm inspect report.xlsx
 ```
 
 Shows the sheets of an `.xlsx` or `.xls` file, the first and last rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
@@ -195,9 +274,9 @@ If a sheet has a print area, `inspect` takes those rows from its columns and say
 To see only how many sheets it has, all the cells of a sheet, or some of them:
 
 ```
-driftmend inspect report.xlsx --list-sheets
-driftmend inspect report.xlsx --sheet "Table 1"
-driftmend inspect report.xlsx --sheet "Table 1" --range A1:F40
+drm inspect report.xlsx --list-sheets
+drm inspect report.xlsx --sheet "Table 1"
+drm inspect report.xlsx --sheet "Table 1" --range A1:F40
 ```
 
 `--sheet` takes a name or a position, counting hidden sheets: `1` or `sheet1` is the first, and `-1` or `sheet-1` is the last. If a sheet has a name such as `2005`, the name wins.
@@ -207,24 +286,17 @@ It shows up to 1,000 cells, or fewer if they are long, and says how to see the r
 Reports often repeat a table in many sheets, such as one for each year. `inspect` says which sheets have the same layout, and this shows only what changes between them:
 
 ```
-driftmend inspect report.xlsx --differences
-driftmend inspect report.xlsx --differences --sheet "Table 2"
+drm inspect report.xlsx --differences
+drm inspect report.xlsx --differences --sheet "Table 2"
 ```
 
 It shows the titles, units, labels, periods, formats and hidden or merged cells that are not the same. Of the figures, it only says in which ranges they change. What it does not mention is the same in both sheets, and if something does not fit, it says it and how to see it. Two sheets have the same layout if up to about a quarter of the content changes, without counting the figures, and each cell is compared with the one in the same place: if a sheet has one more row in the middle, everything below counts as a change.
 
 Both commands read `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or `.ods`, or has a password, the error says so and how to get a copy that it can read. It looks at the content, so a wrong extension does not matter.
 
-## Output for people and for AI agents
+## Output of inspect for AI agents
 
-By default, both commands print a view for people: it shortens texts, rounds long numbers and leaves out details. An AI agent should add `--ai`:
-
-```
-driftmend inspect report.xlsx --ai
-driftmend compare reports/ --ai
-```
-
-With `inspect`, it prints exact values in plain text, with the format of each cell. If a row has many numbers together, it shows only the first and the last one and says how many there are. Add `--all-numbers` to see them all. The summary has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, both commands also have `--json`.
+With `--ai`, `inspect` prints exact values with the format of each cell. If a row has many numbers together, it shows only the first and the last one and says how many there are. Add `--all-numbers` to see them all. The summary has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one.
 
 ## Earlier versions
 
@@ -232,26 +304,80 @@ driftmend used to turn an Excel file into tables with a recipe, using the comman
 
 ## License
 
-[MIT](LICENSE).
+[MIT](https://github.com/luis-cieza-silva/driftmend/blob/main/LICENSE).
 
 ## Español
 
-Un script lee un reporte en Excel que sale cada mes o cada año. Un día el reporte cambia, y el script falla o toma otras cifras sin ningún error. driftmend encuentra qué cambió.
+**Tu script lee un reporte en Excel que sale una y otra vez. Un día el reporte cambia, y el script falla o da una tabla equivocada sin ningún error. driftmend encuentra qué cambió, detiene la tabla equivocada y puede reparar el script.**
 
-- `compare` dice qué archivos de un reporte cambiaron de forma y qué cambió.
-- `check` dice si lo que cambió afecta a tu script y en qué línea.
-- `run` entrega la tabla de tu script, o se detiene si estaría equivocada.
-- `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
-
-Funciona en la terminal, para personas, programas y agentes de IA. No modifica tus archivos y no usa IA.
+Funciona en la terminal, en tu computadora. No usa IA ni envía nada a ningún lugar. Nunca modifica tus Excel, y solo cambia tu script si se lo pides, con `--fix` o `confirm`. Sus mensajes están en inglés.
 
 **Estado:** desarrollo inicial. Los comandos todavía pueden cambiar.
+
+### Instalar
+
+Necesita Python 3.12 o más reciente.
+
+```
+pip install driftmend
+```
+
+El comando es `drm`. `driftmend` hace lo mismo, por si otro programa ya usa ese nombre.
+
+`check` y `run` ejecutan tu script, así que instala driftmend en el mismo entorno de Python que tu script, con pandas y lo demás que use. `compare` e `inspect` funcionan sin pandas.
+
+### Inicio rápido
+
+**1. Tu script necesita una función `transform(path)`** que lea un Excel con pandas, devuelva un DataFrame y no haga nada más:
+
+```python
+# transformar.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Ventas")
+    return df[["Departamento", "Monto"]]
+```
+
+**2. Haz la primera tabla** con un archivo que el script lea bien, y revísala. Los siguientes archivos se comparan con ese:
+
+```
+drm run transformar.py 2023.xlsx --out tabla.csv
+```
+
+**3. Usa el mismo comando con cada archivo nuevo.** Si el script lo sigue leyendo bien, obtienes la tabla. Si no, `run` se detiene, dice por qué y `tabla.csv` queda como estaba:
+
+```
+drm run transformar.py 2024.xlsx --out tabla.csv
+```
+
+**4. Si se detuvo, elige qué hacer:**
+
+| Qué dice | Qué hacer |
+|---|---|
+| El cambio es claro («What changed is clear») | `drm run transformar.py 2024.xlsx --out tabla.csv --fix` repara el script |
+| ¿Es el mismo dato? («Is it the same data?») | Lee los nombres. Si lo es, `drm confirm transformar.py` repara el script |
+| La tabla está bien, después de que la revisaste | `drm accept transformar.py` la entrega |
+| Cualquier otra cosa | Corrige el script a mano y usa `run` otra vez |
+
+`drm undo transformar.py` vuelve al script anterior a una reparación.
+
+Para solo mirar, sin cambiar ni guardar nada:
+
+| Comando | Qué dice |
+|---|---|
+| `drm check transformar.py --before 2023.xlsx --after 2024.xlsx` | Si lo que cambió afecta a tu script y en qué línea |
+| `drm compare reportes/` | Qué archivos de un reporte cambiaron de forma y qué cambió |
+| `drm inspect reporte.xlsx` | Qué contiene un Excel y qué podría llevar a datos incorrectos |
+
+**Si usas un agente de código,** agrega `--ai` a los comandos y pega en su `AGENTS.md` o `CLAUDE.md` las reglas de [For coding agents](#for-coding-agents). La más importante: el agente nunca debe usar `confirm` ni `accept` por su cuenta, porque si dos columnas no son el mismo dato, la tabla sale mal y ninguna prueba puede notarlo.
 
 ### Comparar los archivos de un reporte
 
 ```
-driftmend compare reportes/
-driftmend compare 2023.xlsx 2024.xlsx
+drm compare reportes/
+drm compare 2023.xlsx 2024.xlsx
 ```
 
 Dale versiones del mismo reporte, tal como las descargas, antes de limpiarlas. No compara un archivo con su tabla limpia.
@@ -269,7 +395,7 @@ El código de salida es 0 si todos tienen la misma forma, 1 si algo cambió y 2 
 ### Revisar si un cambio afecta a tu script
 
 ```
-driftmend check transformar.py --before 2023.xlsx --after 2024.xlsx
+drm check transformar.py --before 2023.xlsx --after 2024.xlsx
 ```
 
 `--before` es un archivo que el script lee bien y `--after` es el nuevo. El script necesita una función `transform(path)` que lea un Excel con pandas y devuelva un DataFrame. `check` dice si el cambio lo afecta, en qué línea y si el arreglo es claro. También encuentra el cambio que da una tabla equivocada sin ningún error, como cuando el script toma la tercera columna y ahora la tercera es otra.
@@ -289,19 +415,19 @@ El código de salida es 0 si el cambio no afecta al script, 1 si lo afecta y 2 s
 `run` es para un script que nadie vigila, como uno en un cron:
 
 ```
-driftmend run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
+drm run transformar.py 2024.xlsx --out tabla.csv && python cargar.py
 ```
 
 Hace lo mismo que `check`, contra el último archivo que se leyó bien. Si todo está bien, escribe la tabla. Si no, se detiene con un error, dice por qué y deja `tabla.csv` como estaba, así que la carga no ocurre.
 
 - **Si se detiene, dice qué tan antigua es la tabla que quedó:** de qué archivo salió, qué día se entregó y cuántas veces se detuvo desde entonces.
 - **La primera tabla es la base.** Revísala, porque los siguientes archivos se comparan con ese.
-- **`driftmend accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
+- **`drm accept transformar.py`** entrega la tabla detenida, después de que la revises. Si la tabla solo trae los últimos años, puede detenerse cada vez que estos se mueven, y usas `accept` otra vez.
 - **El script debe seguir leyendo los archivos anteriores.** `run` guarda un archivo de cada formato con su tabla y prueba el script con todos cada vez. Si lo corriges para el formato nuevo y se daña uno anterior, se detiene y dice cuál.
 - **`--earlier reportes/`** le da los archivos de otros años al inicio. Va del más nuevo al más antiguo, guarda los que el script lee bien y dice por qué dejó fuera a los demás.
 - **No revisa los valores**, igual que `check`. Si «Lima» ahora es «LIMA», esas filas pueden faltar sin aviso.
 - **`--accept-doubts`** entrega la tabla aunque no esté seguro. Si está seguro de que algo está mal, siempre se detiene.
-- **`driftmend history transformar.py`** lista las ejecuciones y `driftmend show transformar.py 12` muestra qué dijo una.
+- **`drm history transformar.py`** lista las ejecuciones y `drm show transformar.py 12` muestra qué dijo una.
 
 Todo se guarda en `.driftmend/`, junto al script, con copias de los Excel. Tiene su propio `.gitignore`, así que no se sube a Git. Con `--state` se guarda en otra carpeta. En un servidor, esa carpeta debe conservarse entre ejecuciones.
 
@@ -310,7 +436,7 @@ El código de salida es 0 si entregó la tabla, 1 si se detuvo porque estaría e
 #### Reparar el script
 
 ```
-driftmend run transformar.py 2024.xlsx --out tabla.csv --fix
+drm run transformar.py 2024.xlsx --out tabla.csv --fix
 ```
 
 Si todo lo que cambió es claro, `--fix` repara el script y entrega la tabla. Es claro si hay una sola forma de repararlo: la hoja o una columna tiene otro nombre y es seguro cuál es, o una columna está en otro lugar.
@@ -319,18 +445,18 @@ Una reparación agrega la forma nueva y conserva las anteriores, así que el scr
 
 - **Los dos archivos deben ir juntos.** El script no necesita driftmend para usarlos.
 - **Se prueba antes de cambiar tu script.** Con una copia, el archivo nuevo debe leerse con las columnas correctas, y el archivo guardado de cada forma debe dar la misma tabla que antes. Si no, tu script queda como estaba y `run` se detiene.
-- **`driftmend undo transformar.py`** recupera el script anterior a la última reparación. Si lo editaste después, no cambia nada y dice dónde está el anterior.
+- **`drm undo transformar.py`** recupera el script anterior a la última reparación. Si lo editaste después, no cambia nada y dice dónde está el anterior.
 - **No adivina.** Si una columna ya no está o tiene otra unidad, se detiene y tú decides. Si podría ser otra, te pregunta.
 - **Solo repara scripts que usan `pd.read_excel`**, con una hoja y una línea de nombres, y sin `usecols`, `index_col`, `names` ni `skipfooter`.
 - **Revisa la primera tabla después de una reparación.** La prueba no lo ve todo: no revisa los valores, igual que `check`.
 
-Si no es seguro que dos columnas sean el mismo dato, `run` se detiene y pregunta, por ejemplo, si "Ventas" es ahora "Ingresos totales". **`driftmend confirm transformar.py`** repara el script con esa respuesta, lo prueba de la misma forma y entrega la tabla. Antes lee bien los nombres y los años: si no son el mismo dato, la tabla saldrá mal y la prueba no puede notarlo. Es otro comando para que un cron no confirme lo que nadie leyó. Si no son el mismo dato, corrige el script a mano.
+Si no es seguro que dos columnas sean el mismo dato, `run` se detiene y pregunta, por ejemplo, si "Ventas" es ahora "Ingresos totales". **`drm confirm transformar.py`** repara el script con esa respuesta, lo prueba de la misma forma y entrega la tabla. Antes lee bien los nombres y los años: si no son el mismo dato, la tabla saldrá mal y la prueba no puede notarlo. Es otro comando para que un cron no confirme lo que nadie leyó. Si no son el mismo dato, corrige el script a mano.
 
 ### Inspeccionar un archivo
 
 ```
-driftmend inspect reporte.xlsx
-driftmend inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
+drm inspect reporte.xlsx
+drm inspect reporte.xlsx --sheet "Cuadro 1" --range A1:F40
 ```
 
 El primer comando resume un `.xlsx` o `.xls`: las hojas, las primeras y últimas filas de una de ellas y avisos sobre lo que podría llevar a datos incorrectos, como filas ocultas, texto del color de su fondo o cifras que Excel muestra divididas entre mil. El segundo muestra las celdas de una hoja o un rango. La hoja se elige por nombre o por posición: `1` o `sheet1` es la primera y `-1` o `sheet-1`, la última. Con `--list-sheets` solo se ve cuántas hojas hay y cuáles son.

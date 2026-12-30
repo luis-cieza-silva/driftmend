@@ -165,7 +165,7 @@ def test_the_summary_shows_each_sheet_in_one_line():
     assert "2010      10  A1:C4" in " ".join(text.split("  1  ")[1].split("\n")[:1])
     assert "… 10 more. Use --list-sheets to see all." in text
     assert "First rows of 2010" in text
-    assert "driftmend inspect 'my report.xlsx' --sheet 2010" in text
+    assert "drm inspect 'my report.xlsx' --sheet 2010" in text
     assert len(text.splitlines()) < 70
 
 
