@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
-## [Unreleased]
+## [0.1.1] - 2026-12-30
 
 - `inspect` explains each thing to review: an example of the file, where it is, why it matters and what to do. It says once what repeats in many sheets, joins the sheets with the same layout, and always shows some data as an example. `--ai` and `--json` do not change.
 - `compare`, `check` and `run` do the same: first the answer, then each thing to review, with the line of the script, why it matters and what to do. `compare` says once what changed in the same way in several sheets, and shows at most five lines of each list; `--ai` has all of them.
