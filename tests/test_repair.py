@@ -401,6 +401,43 @@ def test_it_asks_and_repairs_only_after_it_is_confirmed(report, fix):
     assert report.run(2022, make_rows()).outcome is Outcome.DELIVERED
 
 
+def move_with_other_name(*names, more=7):
+    """Put new columns before the places, and one with the same places for each name."""
+    rows = make_rows(more=more)
+    header = ["Seller", *names, *rows[0][1:]]
+    return [header, *(["Ana", *[r[0]] * len(names), *r[1:]] for r in rows[1:])]
+
+
+@pytest.mark.parametrize("fix", [True, False])
+def test_it_asks_for_a_column_that_moved_and_has_a_longer_name(report, fix):
+    report.start(BY_NAME)
+    run = report.run(2023, move_with_other_name("Department name"), fix=fix)
+
+    assert run.outcome is Outcome.STOPPED
+    assert report.script.read_text() == BY_NAME
+    [guess] = run.guesses
+    assert (guess.before, guess.before_letter) == ("Department", "A")
+    assert (guess.after, guess.after_letter) == ("Department name", "B")
+
+    run = confirm(report.script)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales() == SALES
+    assert report.out.read_text().startswith("Department,Sales")
+    rows = move_with_other_name("Department name", more=9)
+    assert report.run(2024, rows).outcome is Outcome.DELIVERED
+    assert report.run(2022, make_rows()).outcome is Outcome.DELIVERED
+
+
+def test_it_does_not_choose_between_two_columns_with_the_same_texts(report):
+    report.start(BY_NAME)
+    rows = move_with_other_name("Department of origin", "Department of destination")
+    run = report.run(2023, rows)
+
+    assert run.outcome is Outcome.STOPPED
+    assert not run.guesses
+
+
 def test_what_was_confirmed_can_be_undone(report):
     stop_with_other_name(report)
     confirm(report.script)

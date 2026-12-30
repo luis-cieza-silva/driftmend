@@ -2,6 +2,10 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
+## [Unreleased]
+
+- `run` also asks if it is the same data when a column has a longer name and moved to another place, such as "Product" in A and "Product name" in B. Before, it only said that the column was gone (#184).
+
 ## [0.1.1] - 2026-12-30
 
 - `inspect` explains each thing to review: an example of the file, where it is, why it matters and what to do. It says once what repeats in many sheets, joins the sheets with the same layout, and always shows some data as an example. `--ai` and `--json` do not change.

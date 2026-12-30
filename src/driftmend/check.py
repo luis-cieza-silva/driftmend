@@ -8,6 +8,7 @@ import json
 import shutil
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
@@ -194,10 +195,23 @@ def _find_guesses(change: FileChange, used: dict) -> list[Guess]:
     return [
         _make_guess(sheet, pair)
         for sheet in change.sheets
-        for pair in sheet.pairs
+        for pair in [*sheet.pairs, *_pair_candidates(sheet)]
         if not pair.is_sure
         and str(pair.before.index)
         in (used.get(sheet.before.sheet) or {}).get("columns", {})
+    ]
+
+
+def _pair_candidates(sheet: SheetChange) -> list[Pair]:
+    """Pair the columns that are gone with the only new one that has their texts.
+
+    They moved and have another name, so they are never taken as the same one alone.
+    """
+    times = Counter(c.index for _, same in sheet.candidates for c in same)
+    return [
+        Pair(column, same[0], Doubt.OTHER_WORDS)
+        for column, same in sheet.candidates
+        if len(same) == 1 and times[same[0].index] == 1 and same[0] in sheet.new
     ]
 
 
@@ -218,19 +232,30 @@ def settle(change: FileChange, confirmed: Sequence[Guess]) -> FileChange:
     """Take away the doubt of the pairs that are confirmed."""
     if not confirmed:
         return change
-    sheets = [
-        replace(
-            sheet,
-            pairs=[
-                replace(pair, doubt=None)
-                if _make_guess(sheet, pair) in confirmed
-                else pair
-                for pair in sheet.pairs
-            ],
-        )
-        for sheet in change.sheets
-    ]
+    sheets = [_settle_sheet(sheet, confirmed) for sheet in change.sheets]
     return replace(change, sheets=sheets)
+
+
+def _settle_sheet(sheet: SheetChange, confirmed: Sequence[Guess]) -> SheetChange:
+    pairs = [
+        replace(pair, doubt=None) if _make_guess(sheet, pair) in confirmed else pair
+        for pair in sheet.pairs
+    ]
+    found = [
+        replace(pair, doubt=None)
+        for pair in _pair_candidates(sheet)
+        if _make_guess(sheet, pair) in confirmed
+    ]
+    before = {pair.before.index for pair in found}
+    after = {pair.after.index for pair in found}
+    return replace(
+        sheet,
+        pairs=sorted([*pairs, *found], key=lambda pair: pair.after.index),
+        renamed=[*sheet.renamed, *found],
+        gone=[c for c in sheet.gone if c.index not in before],
+        new=[c for c in sheet.new if c.index not in after],
+        candidates=[(c, s) for c, s in sheet.candidates if c.index not in before],
+    )
 
 
 def _name_tables(examples: Sequence[Path]) -> list[str]:
