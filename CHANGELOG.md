@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
-## [0.1.0] - not published yet
+## [0.1.0] - 2026-12-30
 
 First version on PyPI. The command is `drm`, and also `driftmend`.
 

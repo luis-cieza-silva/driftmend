@@ -1,13 +1,10 @@
 # driftmend
 
-A script reads an Excel report that comes out every month or every year. One day the report changes, and the script fails, or takes other figures without an error. driftmend finds what changed.
+**Your script reads an Excel report that comes out again and again. One day the report changes, and the script fails, or gives a wrong table without an error. driftmend finds what changed, stops the wrong table, and can repair the script.**
 
-- `compare` says which files of a report changed their form, and what changed.
-- `check` says if what changed affects your script, and in which line.
-- `run` delivers the table of your script, or stops if it would be wrong. With `--fix`, it repairs the script if the change is clear.
-- `inspect` shows what an Excel file contains and warns about what could lead to wrong data.
+[Español](#español) · [For coding agents](#for-coding-agents) · [Changelog](https://github.com/luis-cieza-silva/driftmend/blob/main/CHANGELOG.md)
 
-It works in the terminal, for people, for programs and for AI agents. It does not change your Excel files and does not use AI. It changes your script only if you ask for it, with `--fix` or `confirm`.
+It works in the terminal, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it, with `--fix` or `confirm`.
 
 **Status:** early development. The commands can still change.
 
@@ -19,9 +16,79 @@ It needs Python 3.12 or newer.
 pip install driftmend
 ```
 
+The command is `drm`. `driftmend` does the same, if another program already uses that name.
+
 `check` and `run` execute your script, so install driftmend in the same Python environment as your script, with pandas and everything else that it uses. `compare` and `inspect` work without pandas.
 
-The command is `drm`. `driftmend` does the same, if another program already uses that name.
+## Quick start
+
+**1. Your script needs a function `transform(path)`** that reads one Excel file with pandas, returns a DataFrame and does nothing else:
+
+```python
+# transform.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Sales")
+    return df[["Department", "Amount"]]
+```
+
+**2. Make the first table** with a file that the script reads well, and review it. The next files are compared with this one:
+
+```
+drm run transform.py 2023.xlsx --out table.csv
+```
+
+**3. Use the same command with each new file.** If the script still reads it well, you get the table. If not, `run` stops, says why, and `table.csv` stays as it was:
+
+```
+drm run transform.py 2024.xlsx --out table.csv
+```
+
+**4. If it stopped, choose what to do:**
+
+| What it says | What to do |
+|---|---|
+| What changed is clear | `drm run transform.py 2024.xlsx --out table.csv --fix` repairs the script |
+| "Is it the same data?" | Read the names. If it is, `drm confirm transform.py` repairs the script |
+| The table is right, after you reviewed it | `drm accept transform.py` delivers it |
+| Anything else | Correct the script by hand, and use `run` again |
+
+`drm undo transform.py` goes back to the script of before a repair.
+
+To only look, without changing or saving anything:
+
+| Command | What it says |
+|---|---|
+| `drm check transform.py --before 2023.xlsx --after 2024.xlsx` | If what changed affects your script, and in which line |
+| `drm compare reports/` | Which files of a report changed their form, and what changed |
+| `drm inspect report.xlsx` | What an Excel file contains, and what could lead to wrong data |
+
+## For coding agents
+
+Add `--ai` to any of these commands: `inspect`, `compare`, `check`, `run`, `accept`, `confirm` and `undo`. It prints plain text with exact values, without colors or shortened texts. For programs, use `--json`.
+
+No command waits for an answer while it runs. The exit code says what happened:
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `compare` | the same form | something changed | a file could not be compared |
+| `check` | the script is not affected | it is affected | it is not sure, or the command is wrong |
+| `run` | the table was delivered | it stopped: the table would be wrong | it stopped: it is not sure, or the command is wrong |
+
+You can paste this in the `AGENTS.md` or `CLAUDE.md` of your project:
+
+```markdown
+## Excel reports
+- Get the tables with `drm run <script> <file> --out <table>.csv --ai`, not by running the script alone.
+- If it stops, tell the user what changed. The table was not updated.
+- If it says that the change is clear, you can use `--fix`. Then show the user what changed in the script.
+- If it asks "Is it the same data?", ask the user. Never use `drm confirm`, `drm accept` or `--accept-doubts` on your own.
+- To see an Excel file, use `drm inspect <file> --ai`.
+```
+
+Asking the user matters: if two columns are not the same data, the table is wrong and no test can see it.
 
 ## Compare the files of a report
 
@@ -227,16 +294,9 @@ It shows the titles, units, labels, periods, formats and hidden or merged cells 
 
 Both commands read `.xlsx` and `.xls` files. If a file is an `.xlsm`, `.xlsb` or `.ods`, or has a password, the error says so and how to get a copy that it can read. It looks at the content, so a wrong extension does not matter.
 
-## Output for people and for AI agents
+## Output of inspect for AI agents
 
-By default, both commands print a view for people: it shortens texts, rounds long numbers and leaves out details. An AI agent should add `--ai`:
-
-```
-drm inspect report.xlsx --ai
-drm compare reports/ --ai
-```
-
-With `inspect`, it prints exact values in plain text, with the format of each cell. If a row has many numbers together, it shows only the first and the last one and says how many there are. Add `--all-numbers` to see them all. The summary has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one. For programs, both commands also have `--json`.
+With `--ai`, `inspect` prints exact values with the format of each cell. If a row has many numbers together, it shows only the first and the last one and says how many there are. Add `--all-numbers` to see them all. The summary has a size limit, so it fits in the context of the agent, and shows only what changes in the sheets with the same layout as another one.
 
 ## Earlier versions
 
@@ -248,14 +308,9 @@ driftmend used to turn an Excel file into tables with a recipe, using the comman
 
 ## Español
 
-Un script lee un reporte en Excel que sale cada mes o cada año. Un día el reporte cambia, y el script falla o toma otras cifras sin ningún error. driftmend encuentra qué cambió.
+**Tu script lee un reporte en Excel que sale una y otra vez. Un día el reporte cambia, y el script falla o da una tabla equivocada sin ningún error. driftmend encuentra qué cambió, detiene la tabla equivocada y puede reparar el script.**
 
-- `compare` dice qué archivos de un reporte cambiaron de forma y qué cambió.
-- `check` dice si lo que cambió afecta a tu script y en qué línea.
-- `run` entrega la tabla de tu script, o se detiene si estaría equivocada.
-- `inspect` muestra qué contiene un Excel y avisa sobre lo que podría llevar a datos incorrectos.
-
-Funciona en la terminal, para personas, programas y agentes de IA. No modifica tus archivos y no usa IA.
+Funciona en la terminal, en tu computadora. No usa IA ni envía nada a ningún lugar. Nunca modifica tus Excel, y solo cambia tu script si se lo pides, con `--fix` o `confirm`. Sus mensajes están en inglés.
 
 **Estado:** desarrollo inicial. Los comandos todavía pueden cambiar.
 
@@ -267,9 +322,56 @@ Necesita Python 3.12 o más reciente.
 pip install driftmend
 ```
 
+El comando es `drm`. `driftmend` hace lo mismo, por si otro programa ya usa ese nombre.
+
 `check` y `run` ejecutan tu script, así que instala driftmend en el mismo entorno de Python que tu script, con pandas y lo demás que use. `compare` e `inspect` funcionan sin pandas.
 
-El comando es `drm`. `driftmend` hace lo mismo, por si otro programa ya usa ese nombre.
+### Inicio rápido
+
+**1. Tu script necesita una función `transform(path)`** que lea un Excel con pandas, devuelva un DataFrame y no haga nada más:
+
+```python
+# transformar.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Ventas")
+    return df[["Departamento", "Monto"]]
+```
+
+**2. Haz la primera tabla** con un archivo que el script lea bien, y revísala. Los siguientes archivos se comparan con ese:
+
+```
+drm run transformar.py 2023.xlsx --out tabla.csv
+```
+
+**3. Usa el mismo comando con cada archivo nuevo.** Si el script lo sigue leyendo bien, obtienes la tabla. Si no, `run` se detiene, dice por qué y `tabla.csv` queda como estaba:
+
+```
+drm run transformar.py 2024.xlsx --out tabla.csv
+```
+
+**4. Si se detuvo, elige qué hacer:**
+
+| Qué dice | Qué hacer |
+|---|---|
+| El cambio es claro («What changed is clear») | `drm run transformar.py 2024.xlsx --out tabla.csv --fix` repara el script |
+| ¿Es el mismo dato? («Is it the same data?») | Lee los nombres. Si lo es, `drm confirm transformar.py` repara el script |
+| La tabla está bien, después de que la revisaste | `drm accept transformar.py` la entrega |
+| Cualquier otra cosa | Corrige el script a mano y usa `run` otra vez |
+
+`drm undo transformar.py` vuelve al script anterior a una reparación.
+
+Para solo mirar, sin cambiar ni guardar nada:
+
+| Comando | Qué dice |
+|---|---|
+| `drm check transformar.py --before 2023.xlsx --after 2024.xlsx` | Si lo que cambió afecta a tu script y en qué línea |
+| `drm compare reportes/` | Qué archivos de un reporte cambiaron de forma y qué cambió |
+| `drm inspect reporte.xlsx` | Qué contiene un Excel y qué podría llevar a datos incorrectos |
+
+**Si usas un agente de código,** agrega `--ai` a los comandos y pega en su `AGENTS.md` o `CLAUDE.md` las reglas de [For coding agents](#for-coding-agents). La más importante: el agente nunca debe usar `confirm` ni `accept` por su cuenta, porque si dos columnas no son el mismo dato, la tabla sale mal y ninguna prueba puede notarlo.
 
 ### Comparar los archivos de un reporte
 

@@ -86,6 +86,10 @@ _AsJson = Annotated[
 
      drm run transform.py 2024.xlsx --out table.csv
 
+  5. If it stopped, read what it says: use run --fix, confirm or accept.
+
+An AI agent should add --ai, and ask the user before it uses confirm or accept.
+
 To see the options of a command: drm compare --help"""
 )
 def main() -> None:
