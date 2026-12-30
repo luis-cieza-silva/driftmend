@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `show` prints the same clear view as `run`. The earlier text is in the new `show --ai` (#188).
 - **From Python:** `driftmend.run(clean, file="new.xlsx", out="table.csv")` works with any function, also in Jupyter. `result.ok`, `result.table` and `print(result)` say what happened. The new page of the guide says which format the code needs (#195).
 - The internal module `driftmend.run` is now `driftmend.delivery`. If you imported `run_script` from it, use `driftmend.run`.
+- `drm --version` and `driftmend.__version__` say which version is installed. The README says how to update it (#198).
 
 ## [0.1.1] - 2026-12-30
 

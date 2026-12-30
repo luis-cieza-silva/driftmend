@@ -9,6 +9,10 @@ __all__ = ["Result", "run"]
 
 
 def __getattr__(name: str):
+    if name == "__version__":
+        from importlib.metadata import version
+
+        return version("driftmend")
     # Only when it is used: the process that runs a script does not need it.
     if name in __all__:
         from driftmend import api

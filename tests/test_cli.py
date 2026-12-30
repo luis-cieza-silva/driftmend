@@ -7,6 +7,7 @@ import pytest
 from openpyxl import Workbook
 from typer.testing import CliRunner
 
+import driftmend
 from driftmend.cli import app
 
 runner = CliRunner()
@@ -209,3 +210,11 @@ def test_inspect_rejects_a_missing_file():
     assert result.exit_code == 2
     assert "does not exist" in result.stderr
     assert "Traceback" not in result.output
+
+
+def test_it_says_its_version():
+    result = runner.invoke(app, ["--version"])
+
+    assert result.exit_code == 0
+    assert result.output == f"driftmend {driftmend.__version__}\n"
+    assert re.match(r"\d+\.\d+\.\d+", driftmend.__version__)
