@@ -17,6 +17,7 @@ from itertools import zip_longest
 from pathlib import Path
 
 from driftmend.check import (
+    IN_TABLE,
     TIMEOUT,
     Guess,
     Made,
@@ -340,7 +341,13 @@ class _Runner:
         run.changed = [script.name, repair.forms_name]
         run.script_hash = _hash(script)
         run.compared_with = near.last.file.name
-        run.check = review.check
+        run.check = replace(
+            review.check,
+            findings=[
+                replace(found, text=found.text.replace(IN_TABLE, ""))
+                for found in review.check.findings
+            ],
+        )
         run.rows, run.has_table, run.is_new_form = _count_rows(table), True, True
         write_whole(Path(run.out), table)
         self._state.clear_pending()

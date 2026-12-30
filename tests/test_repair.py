@@ -3,6 +3,7 @@ import json
 import pytest
 from typer.testing import CliRunner
 
+from driftmend.check import Kind
 from driftmend.cli import app
 from driftmend.outcome import Outcome
 from driftmend.repair import NotRepairable, _use_reader, name_forms_file
@@ -427,6 +428,50 @@ def test_it_asks_for_a_column_that_moved_and_has_a_longer_name(report, fix):
     rows = move_with_other_name("Department name", more=9)
     assert report.run(2024, rows).outcome is Outcome.DELIVERED
     assert report.run(2022, make_rows()).outcome is Outcome.DELIVERED
+
+
+TAKES_BY_PLACE = """
+import pandas as pd
+
+
+def transform(path):
+    return pd.read_excel(path).iloc[:, [0, 1]]
+"""
+
+
+@pytest.mark.parametrize("name", ["Department name", "Dept."])
+def test_a_new_name_in_the_table_is_said_once(report, name):
+    report.start(TAKES_BY_PLACE)
+    rows = make_rows([name, "Sales", "Cost"], more=7)
+    run = report.run(2023, rows)
+
+    assert run.outcome is Outcome.STOPPED
+    [finding] = run.check.findings
+    assert finding.kind is Kind.TABLE_NAME
+    assert f'"Department" is now "{name}"' in finding.text
+    assert "the table gets the new name" in finding.text
+    # A shorter name is clear. With other words, a person has to say it.
+    assert run.can_be_repaired is (name == "Dept.")
+    assert bool(run.guesses) is not run.can_be_repaired
+
+    run = confirm(report.script) if run.guesses else report.run(2023, rows, fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert "gets the new name" not in render(run)
+    assert report.out.read_text().startswith("Department,Sales")
+    assert report.read_sales() == SALES
+
+
+def test_another_change_in_the_table_is_still_said(report):
+    report.start(TAKES_BY_PLACE)
+    # The script takes the cost in the place of the sales, besides the new name.
+    rows = make_rows(["Department name", "Cost", "Sales"], more=7)
+    run = report.run(2023, rows)
+
+    kinds = [finding.kind for finding in run.check.findings]
+    assert kinds.count(Kind.TABLE_NAME) == 1
+    assert Kind.PLACE in kinds
+    assert 'has a new column "Cost"' in render(run)
 
 
 def test_it_does_not_choose_between_two_columns_with_the_same_texts(report):
