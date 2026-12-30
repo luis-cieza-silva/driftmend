@@ -98,6 +98,14 @@ pip install driftmend
 
 Necesita Python 3.12 o más reciente. Instálalo en el mismo entorno que tu script, con pandas y lo demás que use. El comando es `drm`, y `driftmend` hace lo mismo.
 
+Para ver qué versión tienes, usa `drm --version`. Para actualizarlo, usa lo mismo con lo que lo instalaste:
+
+| Lo instalaste con | Para actualizarlo |
+|---|---|
+| `pip install driftmend` | `pip install --upgrade driftmend` |
+| `uv add driftmend`, en un proyecto | `uv sync --upgrade-package driftmend` |
+| `uv tool install driftmend` | `uv tool upgrade driftmend` |
+
 ## Úsalo con tu script, en la terminal
 
 1. **Pon tu código en una función `transform(path)`, en un archivo `.py`**, como en el ejemplo. Lee un Excel con pandas, devuelve la tabla (un DataFrame) y no hace nada más.

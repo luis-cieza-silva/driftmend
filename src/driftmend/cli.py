@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 
+import driftmend
 from driftmend.book import ReadError
 from driftmend.check import TIMEOUT, Verdict, check_script
 from driftmend.check_view import as_data as check_as_data
@@ -72,6 +73,12 @@ _AsJson = Annotated[
 ]
 
 
+def _show_version(is_asked: bool) -> None:
+    if is_asked:
+        typer.echo(f"driftmend {driftmend.__version__}")
+        raise typer.Exit
+
+
 @app.callback(
     epilog="""How to use it:
 
@@ -91,7 +98,18 @@ An AI agent should add --ai, and ask the user before it uses confirm or accept.
 
 To see the options of a command: drm compare --help"""
 )
-def main() -> None:
+def main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            metavar=_FLAG,
+            callback=_show_version,
+            is_eager=True,
+            help="Show which version is installed.",
+        ),
+    ] = False,
+) -> None:
     """Find what changed in the Excel files that your scripts read."""
 
 
