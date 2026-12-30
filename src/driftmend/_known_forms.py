@@ -73,6 +73,7 @@ def _has_names(top, names, read=_hide_year):
 
 def _read_as_before(path, sheet, header, options, form):
     more = form["more_rows"]
+    names_row = header
     new_names = {old: new for _, new, old in form["renamed"]}
     for key in ("dtype", "converters"):
         if isinstance(options.get(key), dict):
@@ -94,7 +95,33 @@ def _read_as_before(path, sheet, header, options, form):
             table = _move_rows(table, more)
     else:
         table.columns = _rename(list(table.columns), form["renamed"])
-    return _move_columns(table, form["columns"], has_names=header is not None)
+    table = _move_columns(table, form["columns"], has_names=header is not None)
+    return _write_names(table, form, skipped, names_row)
+
+
+def _write_names(table, form, skipped, names_row):
+    """Write all the names of the header as they were before."""
+    if names_row is not None:
+        names, seen = list(table.columns), {}
+        for row, column, name in form["names"]:
+            if row == names_row + skipped and column < len(names):
+                # pandas calls "Sales.1" the second column with the name "Sales".
+                times = seen[name] = seen.get(name, -1) + 1
+                names[column] = f"{name}.{times}" if times else name
+        table.columns = names
+        return table
+    for row in form["name_rows"]:
+        if 0 <= row - skipped < len(table):
+            for column in range(table.shape[1]):
+                if isinstance(table.iat[row - skipped, column], str):
+                    table.iat[row - skipped, column] = None
+    for row, column, name in form["names"]:
+        if 0 <= row - skipped < len(table) and column < table.shape[1]:
+            if table[column].dtype != object:
+                # A column of figures does not take a name.
+                table[column] = table[column].astype(object)
+            table.iat[row - skipped, column] = name
+    return table
 
 
 def _rename(names, renamed):

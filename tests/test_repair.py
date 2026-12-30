@@ -251,3 +251,119 @@ def test_it_changes_only_the_reading_and_keeps_the_line_ends():
 )
 def test_the_name_of_the_file_of_the_forms_can_be_imported(tmp_path, name, expected):
     assert name_forms_file(tmp_path / name) == expected
+
+
+# A title over several columns
+
+JOINS_NAMES = """
+import pandas as pd
+
+
+def transform(path):
+    raw = pd.read_excel(path, header=None)
+    groups = raw.iloc[0].ffill()
+    names = [f"{a} {b}" for a, b in zip(groups, raw.iloc[1])]
+    df = raw.iloc[2:].set_axis(names, axis=1)
+    return df[["Place nan", "South Sales"]]
+"""
+
+
+def make_groups(*groups, more=0):
+    top, below = ["Place"], [None]
+    for group in groups:
+        top += [group, None]
+        below += ["Sales", "Cost"]
+    rows = make_rows(["Place", *below[1:]], more=more)[1:]
+    return [top, below, *rows]
+
+
+@pytest.mark.parametrize("groups", [("North", "SOUTH "), ("East", "North", "SOUTH ")])
+def test_a_title_over_several_columns_has_another_name(report, groups):
+    report.script.write_text(JOINS_NAMES)
+    report.run(2022, make_groups("North", "South"))
+    place = 2 * len(groups) - 1
+
+    run = report.run(2023, make_groups(*groups, more=7), fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales() == [str((n + 2) * 10**place + 7) for n in range(8)]
+
+
+FINDS_NAME = """
+import pandas as pd
+
+
+def transform(path):
+    raw = pd.read_excel(path, header=None)
+    place = list(raw.iloc[0]).index("Department")
+    data = raw.iloc[1:]
+    return pd.DataFrame({"place": data[place], "sales": data[1], "of": raw.iloc[0, 1]})
+"""
+
+
+def test_a_repair_does_not_write_over_a_row_of_data(report):
+    # With so many "(†)", the first row looks like a line of the header.
+    def make(year, sales, more):
+        rows = make_rows(["Department", "Sales", *"ABCD"], more=more)
+        return [rows[0], [f"Year {year}", sales, *["(†)"] * 4], *rows[1:]]
+
+    code = FINDS_NAME.replace("header=None", 'sheet_name="Data", header=None')
+    report.script.write_text(code)
+    report.run(2022, make(1970, 5, 0))
+
+    run = report.run(2023, make(1970, 5, 7), "Data of the year", fix=True)
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    rows = make(1972, 6, 9)
+    run = report.run(2024, rows, "Data of the year", accept_doubts=True)
+
+    assert run.outcome is Outcome.WITH_DOUBTS, render(run)
+    assert report.out.read_text().splitlines()[1] == "Year 1972,6,Sales"
+
+
+def test_a_script_that_reads_the_year_of_a_name_gets_the_new_one(report):
+    report.script.write_text(FINDS_NAME)
+    report.run(2022, make_rows(["Department", "Sales 2022", "Cost"]))
+    rows = make_rows(["DEPARTMENT ", "Sales 2023", "Cost"], more=7)
+
+    run = report.run(2023, rows, fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.out.read_text().splitlines()[1].endswith(",27,Sales 2023")
+
+
+def test_a_title_in_two_lines_is_now_in_one(report):
+    # "South region" is over "Cost" too, but it is written in the column before.
+    code = JOINS_NAMES.replace(
+        "groups = raw.iloc[0].ffill()",
+        "groups = raw.iloc[:2].ffill(axis=1).fillna('').agg(' '.join)",
+    )
+    code = code.replace("raw.iloc[1])", "raw.iloc[2])").replace("iloc[2:]", "iloc[3:]")
+    code = code.replace(
+        '"Place nan", "South Sales"', '"Place  nan", "South region Cost"'
+    )
+    names = [None, "Sales", "Cost", "Sales", "Cost"]
+
+    def make(*lines, more):
+        return [*lines, names, *make_rows(["Place", *names[1:]], more=more)[1:]]
+
+    before = [["Place", "North", None, "South", None], [None, "region", None, "region"]]
+    after = [["Place", "North\nregion", None, "South\nregion", None], [None] * 5]
+    report.script.write_text(code)
+    report.run(2022, make(*before, more=0))
+
+    run = report.run(2023, make(*after, more=7), fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales()[0] == str(2 * 10**4 + 7)
+
+
+def test_two_columns_with_the_same_name_keep_the_names_of_pandas(report):
+    code = BY_NAME.replace('"Sales"', '"Sales.1"')
+    report.script.write_text(code)
+    report.run(2022, make_rows(["Department", "Sales", "Sales"]))
+
+    rows = make_rows(["DEPARTMENT ", "Sales", "Sales"], more=7)
+    run = report.run(2023, rows, fix=True)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert report.read_sales()[0] == "207"
