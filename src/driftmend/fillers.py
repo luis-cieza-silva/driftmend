@@ -8,7 +8,14 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from driftmend.book import Book, BookWarning, Cell, CellType, CellValue
+from driftmend.book import (
+    Book,
+    BookWarning,
+    Cell,
+    CellType,
+    CellValue,
+    WarningKind,
+)
 
 # With more digits, it is a -100 that a calculation left as -99.99999999999999.
 _MAX_DIGITS = 14
@@ -63,13 +70,18 @@ def find_fillers(book: Book) -> Fillers:
 def filler_warnings(book: Book) -> list[BookWarning]:
     fillers = find_fillers(book)
     return [
-        BookWarning(message.format(_plain(value)), sheet, _coordinates(cells))
-        for group, message in (
+        BookWarning(message.format(_plain(value)), sheet, _coordinates(cells), kind)
+        for group, kind, message in (
             (
                 fillers.repeated,
+                WarningKind.FILLER,
                 "The number {} repeats, so it may stand for missing data.",
             ),
-            (fillers.sums, "These numbers may be sums of {}, which is missing data."),
+            (
+                fillers.sums,
+                WarningKind.FILLER_SUM,
+                "These numbers may be sums of {}, which is missing data.",
+            ),
         )
         for value, sheets in group.items()
         for sheet, cells in sheets.items()

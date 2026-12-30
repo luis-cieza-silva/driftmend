@@ -5,7 +5,7 @@ JSON, from `inspection` and `compare_view`.
 """
 
 import shlex
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, time
 
 from openpyxl.utils import get_column_letter, range_boundaries
@@ -15,15 +15,20 @@ from rich.padding import Padding
 from rich.table import Table as Grid
 from rich.text import Text
 
-from driftmend._shared import HIDDEN_WARNING
-from driftmend.book import CellType, CellValue
+from driftmend.book import Book, BookWarning, CellType, CellValue, Visibility
 from driftmend.compare_view import Line
 from driftmend.fillers import is_all_nines
-from driftmend.hidden import HiddenBlock
+from driftmend.inspect_view import (
+    Note,
+    SheetGroup,
+    find_notes,
+    group_sheets,
+    pick_example,
+)
+from driftmend.inspection import describe_cell
 
-_MAX_SHEETS = 40
-_MAX_HIDDEN = 8
-_MAX_OUTSIDE = 3
+_MAX_GROUPS = 12
+_LABEL_WIDTH = 14
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
 # Not every terminal can show these.
@@ -48,26 +53,30 @@ class Screen:
 
     # inspect
 
-    def show_summary(self, summary: dict, sheets: dict, path: str) -> None:
-        """Show every sheet, and the first rows of the first one with content."""
-        self._show_file(summary)
-        self._show_sheets(sheets["sheets"])
-        self._show_review(summary)
-        for sheet in summary["sheets"]:
-            if sample := sheet.get("sample"):
-                self._title(f"First rows of {_one_line(sheet['name'])}")
-                left_out = sample["cells_left_out"]
-                self._show_cells(sample["cells"], max(left_out.values(), default=0))
-                command = ["drm", "inspect", path, "--sheet", sheet["name"]]
-                self._print("To see all its cells:", style="dim")
-                self._print_whole(f"  {_one_line(shlex.join(command))}", style="dim")
-                self._print()
-                break
+    def show_summary(self, book: Book, path: str) -> None:
+        """Show what to review, which sheets there are and some rows of one."""
+        notes = find_notes(book)
+        self._show_file(book.name, len(book.sheets))
+        self._show_notes(notes)
+        self._show_groups(group_sheets(book))
+        if example := pick_example(book, notes):
+            sheet, cells = example
+            name = (
+                f' of sheet "{_one_line(sheet.name)}"' if len(book.sheets) > 1 else ""
+            )
+            self._title(f"Example of the data: first rows{name}")
+            hidden = sheet.hidden_rows if sheet.visibility is Visibility.VISIBLE else ()
+            self._show_cells([describe_cell(cell) for cell in cells], hidden)
+            command = ["drm", "inspect", path, "--sheet", sheet.name]
+            self._print("To see all its cells:", style="dim")
+            self._print_whole(f"  {_one_line(shlex.join(command))}", style="dim")
+            self._print()
         self._note_numbers()
 
     def show_sheets(self, sheets: dict) -> None:
-        self._show_file(sheets)
-        self._show_sheets(sheets["sheets"], limit=None)
+        self._show_file(sheets["file"], sheets["count"])
+        self._title("All the sheets in this file")
+        self._show_sheets(sheets["sheets"])
 
     def show_text(self, text: str) -> None:
         """Print a text that is already short, without cutting its lines."""
@@ -76,13 +85,17 @@ class Screen:
             self._print_whole(_make_printable(line), style="")
         self._print()
 
-    def show_sheet(self, data: dict) -> None:
+    def show_sheet(self, data: dict, book: Book) -> None:
         """Show the cells of one sheet, placed as in Excel."""
-        self._show_file(data)
-        self._show_sheets(data["sheets"])
-        self._show_review(data)
-        where = f" {data['range']}" if data["range"] else ""
-        self._title(f"Cells{where}")
+        name = data["sheets"][0]["name"]
+        sheet = next(sheet for sheet in book.sheets if sheet.name == name)
+        # Those of the request, such as a name that is also a position.
+        known = {warning.message for warning in book.warnings}
+        more = [w["message"] for w in data["warnings"] if w["message"] not in known]
+        self._show_file(book.name, len(book.sheets))
+        self._show_notes(find_notes(book, sheet, [BookWarning(m) for m in more]))
+        where = f", {data['range']}" if data["range"] else ""
+        self._title(f'Cells of sheet "{_one_line(name)}"{where}')
         if data["cells"]:
             self._show_cells(data["cells"])
             if hidden := sum("hidden" in cell for cell in data["cells"]):
@@ -100,21 +113,80 @@ class Screen:
             self._print(data["omitted"], style="yellow")
         self._note_numbers()
 
-    def _show_file(self, data: dict) -> None:
-        line = Text(_one_line(data["file"]), style="bold")
-        line.append(f"  {data['type']}", style="dim")
+    def _show_file(self, name: str, sheets: int) -> None:
+        line = Text(_one_line(name), style="bold")
+        line.append(f": {_count(sheets, 'sheet')}", style="dim")
         self._print()
         self._console.print(line)
+
+    def _show_notes(self, notes: Sequence[Note]) -> None:
+        """Show each thing to review, and the minor ones in less space."""
+        if not notes:
+            self._print("Nothing to review", style="green")
+            # It knows a list of problems, and there can be others.
+            self._print("  It does not check if the values are right.", style="dim")
+            self._print()
+            return
+        self._title(f"{_count(len(notes), 'thing')} to review", style="bold yellow")
+        self._print()
+        width = len(str(len(notes))) + 1
+        for number, note in enumerate(notes, start=1):
+            lines = [("", note.title, "bold" if not note.is_minor else "")]
+            lines += [
+                (label, text, "")
+                for label, text in (
+                    ("Example", note.example),
+                    ("Where", note.where),
+                    ("Why it matters", note.why),
+                    ("What to do", note.to_do),
+                )
+                if text
+            ]
+            for label, text, style in lines:
+                mark = "" if label else f"{number}."
+                grid = Grid.grid(padding=(0, 2, 0, 0))
+                grid.add_column(width=width + 2, justify="right")
+                if label:
+                    grid.add_column(width=_LABEL_WIDTH)
+                grid.add_column(overflow="fold")
+                cells = [self._text(mark, "yellow")]
+                cells += [self._text(label, "dim")] if label else []
+                grid.add_row(*cells, self._text(_one_line(text), style))
+                self._console.print(grid)
+            self._print()
+
+    def _show_groups(self, groups: Sequence[SheetGroup]) -> None:
+        self._title("Sheets in this file")
+        grid = Grid.grid(padding=(0, 2, 0, 0))
+        grid.add_column(max_width=self._console.width // 2, overflow="fold")
+        grid.add_column()
+        for group in groups[:_MAX_GROUPS]:
+            sheet = group.sheets[0]
+            count = len(group.sheets)
+            note = f"{count:,} sheets with the same layout" if count > 1 else ""
+            if sheet.is_chart:
+                note = "chart"
+            elif not sheet.cells:
+                note = "empty"
+            elif count == 1:
+                note = _count(len(sheet.cells), "cell")
+            if sheet.visibility is not Visibility.VISIBLE:
+                note += f", {sheet.visibility}"
+            label = self._text(f"  {_one_line(group.label)}")
+            grid.add_row(label, self._text(note, "dim"))
+        self._console.print(grid)
+        if (more := len(groups) - _MAX_GROUPS) > 0:
+            self._print(f"  … {more:,} more. Use --list-sheets to see all.", "dim")
         self._print()
 
-    def _show_sheets(self, sheets: list[dict], limit: int | None = _MAX_SHEETS) -> None:
+    def _show_sheets(self, sheets: list[dict]) -> None:
         grid = Grid(box=None, padding=(0, 2, 0, 0), header_style="bold cyan")
         grid.add_column("  #", justify="right")
         grid.add_column("Sheet", overflow="fold")
         grid.add_column("Cells", justify="right")
         grid.add_column("Range")
         grid.add_column("")
-        for sheet in sheets[:limit]:
+        for sheet in sheets:
             notes = []
             if sheet["visibility"] != "visible":
                 notes.append(sheet["visibility"])
@@ -136,93 +208,11 @@ class Screen:
                 self._text(", ".join(notes), "yellow"),
             )
         self._console.print(grid)
-        if limit and len(sheets) > limit:
-            self._print(
-                f"  … {len(sheets) - limit:,} more. Use --list-sheets to see all.",
-                style="dim",
-            )
         self._print()
 
-    def _show_review(self, data: dict) -> None:
-        self._show_hidden(data["sheets"])
-        self._show_outside(data["sheets"])
-        warnings = data["warnings"]
-        # The section of the hidden content says more. With too many sheets there is
-        # none, and then the warning is the only thing that mentions it.
-        if any("hidden_content" in sheet for sheet in data["sheets"]):
-            warnings = [w for w in warnings if w["message"] != HIDDEN_WARNING]
-        self._show_warnings(warnings)
-
-    def _show_hidden(self, sheets: list[dict]) -> None:
-        lines, more = [], 0
-        for sheet in sheets:
-            hidden = sheet.get("hidden_content", {"shown": [], "left_out": 0})
-            more += hidden["left_out"]
-            for block in hidden["shown"]:
-                lines.append((_one_line(sheet["name"]), HiddenBlock(**block)))
-        if not lines:
-            return
-        self._title("Hidden in Excel", style="bold yellow")
-        for name, block in lines[:_MAX_HIDDEN]:
-            line = self._text(name, "bold")
-            line.append(f": {block.where}, {_count(block.cells, 'cell')}.")
-            if block.looks_like_table:
-                line.append(" Similar to the visible table next to it.")
-            self._print_item("!", "yellow", line)
-        if more := more + max(0, len(lines) - _MAX_HIDDEN):
-            self._print(f"  … {_count(more, 'more block')}", style="dim")
-        self._print()
-
-    def _show_outside(self, sheets: list[dict]) -> None:
-        """Say how much content is outside of the print area of each sheet."""
-        found = [
-            (sheet["name"], sheet["print_area"])
-            for sheet in sheets
-            if sheet.get("print_area", {}).get("cells_outside")
-        ]
-        if not found:
-            return
-        found.sort(
-            key=lambda item: (not item[1]["next_columns"], -item[1]["cells_outside"])
-        )
-        self._title("Outside of the print area", style="bold yellow")
-        for name, area in found[:_MAX_OUTSIDE]:
-            line = self._text(_one_line(name), "bold")
-            count = _count(area["cells_outside"], "cell")
-            line.append(
-                f": {count} outside of {', '.join(area['ranges'])}, "
-                f"from {area['first_outside']}."
-            )
-            if area["next_columns"]:
-                columns = ", ".join(area["next_columns"])
-                line.append(f" The table may continue in {columns}.")
-            self._print_item("!", "yellow", line)
-        if (more := len(found) - _MAX_OUTSIDE) > 0:
-            self._print(f"  … {_count(more, 'more sheet')}", style="dim")
-        self._print()
-
-    def _show_warnings(self, warnings: list[dict]) -> None:
-        if not warnings:
-            return
-        self._title("Please review", style="bold yellow")
-        for warning in warnings:
-            self._print_item("!", "yellow", self._text(_one_line(warning["message"])))
-            details = []
-            if "cells" in warning:
-                shown = ", ".join(warning["examples"]["shown"][:3])
-                details.append(f"{_count(warning['cells'], 'cell')}, such as {shown}")
-            if "sheets" in warning:
-                sheets = warning["sheets"]
-                count = len(sheets["shown"]) + sheets["left_out"]
-                first = _one_line(sheets["shown"][0])
-                details.append(
-                    f"in {first}" if count == 1 else f"in {_count(count, 'sheet')}"
-                )
-            if details:
-                self._print(f"      {' '.join(details)}", style="dim")
-        self._print()
-
-    def _show_cells(self, cells: Sequence[dict], left_out: int = 0) -> None:
+    def _show_cells(
+        self, cells: Sequence[dict], hidden_rows: Collection[int] = ()
+    ) -> None:
         """Place the cells as in Excel: a long text uses the empty cells next to it."""
         rows: dict[int, dict[int, dict]] = {}
         for cell in cells:
@@ -264,11 +254,13 @@ class Screen:
         previous = None
         for number, row in rows.items():
             if previous is not None and number > previous + 1:
-                self._print()
+                skipped = range(previous + 1, number)
+                hidden = sum(row in hidden_rows for row in skipped)
+                text = f"{' ' * side}  … {_count(hidden, 'row')} hidden in Excel"
+                self._print(text if hidden else "", style="yellow")
             previous = number
             self._print_line(self._place(number, row, shown, widths, side, texts))
-        more = len(columns) - len(shown) + left_out
-        if more:
+        if more := len(columns) - len(shown):
             self._print(
                 f"  … {_count(more, 'more column')} on the right. "
                 "Make the window wider or use --range.",
@@ -362,12 +354,6 @@ class Screen:
     def _print_whole(self, text: str, style: str) -> None:
         """Print without adding line breaks, so a path or a command can be copied."""
         self._console.print(self._text(text, style), soft_wrap=True)
-
-    def _print_item(self, mark: str, style: str, line: Text) -> None:
-        """Print a paragraph with a mark on its left."""
-        grid = Grid.grid(padding=(0, 1))
-        grid.add_row(self._text(f"  {mark}", style), line)
-        self._console.print(grid)
 
     def _print_line(self, line: Text) -> None:
         self._console.print(line, no_wrap=True, overflow="ellipsis", crop=True)

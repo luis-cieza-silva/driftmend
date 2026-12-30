@@ -138,8 +138,8 @@ def test_inspect_shows_it_and_takes_the_sample_from_it():
     ]
     text = render(summary)
     assert "  Print area: A1:B3. With content outside: 22 cells, from D1" in text
-    human = draw(lambda s: s.show_summary(summary, {"sheets": []}, "report.xlsx"))
-    assert "! Data: 22 cells outside of A1:B3, from D1." in human
+    human = draw(lambda s: s.show_summary(make_book(sheet), "report.xlsx"))
+    assert "Where           22 cells from D1\n" in human
 
 
 def test_the_notes_below_the_area_stay_in_the_sample():
@@ -164,8 +164,10 @@ def test_an_old_area_does_not_hide_the_newest_years():
         *("A1", "B1", "C1", "D1", "A2", "B2", "C2", "D2")
     ]
     assert "may continue outside of the print area, in: C:D" in render(summary)
-    human = draw(lambda s: s.show_summary(summary, {"sheets": []}, "report.xlsx"))
-    assert "The table may continue in C:D." in " ".join(human.split())
+    human = draw(lambda s: s.show_summary(make_book(sheet), "report.xlsx"))
+    assert "The table may go on outside" in human
+    assert "Where           columns C:D\n" in human
+    assert "2025" in human.partition("Example of the data")[2]
 
 
 def test_hidden_columns_do_not_cut_the_table():

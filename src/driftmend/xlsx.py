@@ -33,6 +33,7 @@ from driftmend.book import (
     ReadError,
     Sheet,
     Visibility,
+    WarningKind,
 )
 from driftmend.colors import XlsxColors
 from driftmend.detect import FileType
@@ -227,6 +228,7 @@ def _read_cells(
         *cell_warnings(
             sheet,
             not_calculated,
+            WarningKind.NOT_CALCULATED,
             "These formulas have no saved value. Open the file in Excel and save it.",
         ),
         *impossible_dates_warnings(sheet, _restore_impossible_dates(sheet, caught)),
@@ -338,6 +340,7 @@ def _warn_about_placeholders(book: Book, formulas: dict[str, set]) -> list[BookW
         found += cell_warnings(
             sheet,
             saved,
+            WarningKind.OLD_RESULT,
             "The file asks to be recalculated when opened, so the results of these "
             "formulas may be wrong. Open the file in Excel and save it.",
         )

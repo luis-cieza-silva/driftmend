@@ -2,7 +2,13 @@
 
 from pathlib import Path
 
-from driftmend.book import Book, BookWarning, EncryptedError, ReadError
+from driftmend.book import (
+    Book,
+    BookWarning,
+    EncryptedError,
+    ReadError,
+    WarningKind,
+)
 from driftmend.detect import FileType, detect_file_type, extension_disagrees
 from driftmend.fillers import filler_warnings
 from driftmend.xls import read_xls
@@ -40,6 +46,6 @@ def read_book(path: Path) -> Book:
     book = _READERS[file_type](path)
     if is_misnamed:
         message = f"The extension is {path.suffix}, but the content is {file_type}."
-        book.warnings.insert(0, BookWarning(message))
+        book.warnings.insert(0, BookWarning(message, kind=WarningKind.EXTENSION))
     book.warnings += filler_warnings(book)
     return book
