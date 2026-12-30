@@ -4,21 +4,58 @@
 
 **Tu script lee un reporte en Excel que sale una y otra vez. Un día el reporte cambia, y el script falla o da una tabla equivocada sin ningún error. driftmend encuentra qué cambió, detiene la tabla equivocada y puede reparar el script.**
 
-```
-$ drm run transformar.py 2024.xlsx --out tabla.csv
+## Un ejemplo
 
-Stopped with 2024.xlsx: the script does not read well the new file.
+Una tienda recibe cada mes un reporte de ventas, y este script toma dos de sus columnas:
+
+```python
+# transformar.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Ventas")
+    return df[["Producto", "Total"]]
+```
+
+En enero funciona. En febrero alguien escribe **Productos** en lugar de **Producto** y agrega una columna:
+
+`enero.xlsx`
+
+| Producto | Total |
+|---|---|
+| Café | 120 |
+| Pan | 150 |
+
+`febrero.xlsx`
+
+| Productos | Categoría | Total |
+|---|---|---|
+| Café | Bebidas | 135 |
+| Pan | Panadería | 165 |
+
+Con febrero el script falla. driftmend dice por qué y no toca la tabla de enero:
+
+```
+$ drm run transformar.py febrero.xlsx --out tabla.csv
+
+Stopped with febrero.xlsx: the script does not read well the new file.
   tabla.csv is as it was before.
 
-  Line 7: KeyError: ['Departamento'] not in index
-
 What affects it
-  Line 7: "Departamento" is now "Dpto." (8 of 8 texts are the same).
+  Line 6: "Producto" is now "Productos" (8 of 8 texts are the same).
     Clear: there is one way to repair it.
-
-What to do
-  What changed is clear. To repair the script, use --fix.
 ```
+
+Con `--fix`, repara el script y entrega la tabla de febrero. El script sigue leyendo el archivo de enero:
+
+```
+$ drm run transformar.py febrero.xlsx --out tabla.csv --fix
+
+Repaired and delivered: 8 rows of febrero.xlsx in tabla.csv.
+```
+
+Los dos bloques están abreviados, y los archivos tienen ocho productos.
 
 Funciona en la terminal, en tu computadora. No usa IA ni envía nada a ningún lugar. Nunca modifica tus Excel, y solo cambia tu script si se lo pides. Sus mensajes están en inglés.
 
@@ -34,28 +71,18 @@ Necesita Python 3.12 o más reciente. Instálalo en el mismo entorno que tu scri
 
 ## Inicio rápido
 
-**1. Tu script necesita una función `transform(path)`** que lea un Excel con pandas, devuelva un DataFrame y no haga nada más:
-
-```python
-# transformar.py
-import pandas as pd
-
-
-def transform(path):
-    df = pd.read_excel(path, sheet_name="Ventas")
-    return df[["Departamento", "Monto"]]
-```
+**1. Tu script necesita una función `transform(path)`** que lea un Excel con pandas, devuelva un DataFrame y no haga nada más, como en el ejemplo.
 
 **2. Haz la primera tabla** con un archivo que el script lea bien, y revísala. Los siguientes archivos se comparan con ese:
 
 ```
-drm run transformar.py 2023.xlsx --out tabla.csv
+drm run transformar.py enero.xlsx --out tabla.csv
 ```
 
 **3. Usa el mismo comando con cada archivo nuevo.** Si el script lo sigue leyendo bien, obtienes la tabla. Si no, se detiene, dice por qué y `tabla.csv` queda como estaba:
 
 ```
-drm run transformar.py 2024.xlsx --out tabla.csv
+drm run transformar.py febrero.xlsx --out tabla.csv
 ```
 
 **4. Si se detuvo, elige qué hacer:**
@@ -72,9 +99,9 @@ drm run transformar.py 2024.xlsx --out tabla.csv
 **Para solo mirar,** sin cambiar ni guardar nada:
 
 ```
-drm check transformar.py --before 2023.xlsx --after 2024.xlsx
+drm check transformar.py --before enero.xlsx --after febrero.xlsx
 drm compare reportes/
-drm inspect 2024.xlsx
+drm inspect febrero.xlsx
 ```
 
 `check` dice si un cambio afecta a tu script, `compare` dice qué archivos cambiaron de forma e `inspect` muestra qué contiene un Excel. La [guía](https://github.com/luis-cieza-silva/driftmend/blob/main/guide/README.md), en inglés, tiene el detalle de cada comando.

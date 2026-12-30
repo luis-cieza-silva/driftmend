@@ -4,21 +4,58 @@
 
 **Your script reads an Excel report that comes out again and again. One day the report changes, and the script fails, or gives a wrong table without an error. driftmend finds what changed, stops the wrong table, and can repair the script.**
 
-```
-$ drm run transform.py 2024.xlsx --out table.csv
+## An example
 
-Stopped with 2024.xlsx: the script does not read well the new file.
+A store gets a sales report every month, and this script takes two columns of it:
+
+```python
+# transform.py
+import pandas as pd
+
+
+def transform(path):
+    df = pd.read_excel(path, sheet_name="Sales")
+    return df[["Product", "Total"]]
+```
+
+In January it works. In February somebody writes **Products** instead of **Product**, and adds a column:
+
+`january.xlsx`
+
+| Product | Total |
+|---|---|
+| Coffee | 120 |
+| Bread | 150 |
+
+`february.xlsx`
+
+| Products | Category | Total |
+|---|---|---|
+| Coffee | Drinks | 135 |
+| Bread | Bakery | 165 |
+
+The script fails with February. driftmend says why, and does not touch the table of January:
+
+```
+$ drm run transform.py february.xlsx --out table.csv
+
+Stopped with february.xlsx: the script does not read well the new file.
   table.csv is as it was before.
 
-  Line 7: KeyError: ['Department'] not in index
-
 What affects it
-  Line 7: "Department" is now "Dept." (8 of 8 texts are the same).
+  Line 6: "Product" is now "Products" (8 of 8 texts are the same).
     Clear: there is one way to repair it.
-
-What to do
-  What changed is clear. To repair the script, use --fix.
 ```
+
+With `--fix`, it repairs the script and gives the table of February. The script still reads the file of January:
+
+```
+$ drm run transform.py february.xlsx --out table.csv --fix
+
+Repaired and delivered: 8 rows of february.xlsx in table.csv.
+```
+
+The two blocks are shortened, and the files have eight products.
 
 It works in the terminal, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it.
 
@@ -34,28 +71,18 @@ It needs Python 3.12 or newer. Install it in the same environment as your script
 
 ## Quick start
 
-**1. Your script needs a function `transform(path)`** that reads one Excel file with pandas, returns a DataFrame and does nothing else:
-
-```python
-# transform.py
-import pandas as pd
-
-
-def transform(path):
-    df = pd.read_excel(path, sheet_name="Sales")
-    return df[["Department", "Amount"]]
-```
+**1. Your script needs a function `transform(path)`** that reads one Excel file with pandas, returns a DataFrame and does nothing else, as in the example.
 
 **2. Make the first table** with a file that the script reads well, and review it. The next files are compared with this one:
 
 ```
-drm run transform.py 2023.xlsx --out table.csv
+drm run transform.py january.xlsx --out table.csv
 ```
 
 **3. Use the same command with each new file.** If the script still reads it well, you get the table. If not, it stops, says why, and `table.csv` stays as it was:
 
 ```
-drm run transform.py 2024.xlsx --out table.csv
+drm run transform.py february.xlsx --out table.csv
 ```
 
 **4. If it stopped, choose what to do:**
@@ -72,9 +99,9 @@ drm run transform.py 2024.xlsx --out table.csv
 **To only look,** without changing or saving anything:
 
 ```
-drm check transform.py --before 2023.xlsx --after 2024.xlsx
+drm check transform.py --before january.xlsx --after february.xlsx
 drm compare reports/
-drm inspect 2024.xlsx
+drm inspect february.xlsx
 ```
 
 `check` says if a change affects your script, `compare` says which files changed their form, and `inspect` shows what an Excel file contains. The [guide](https://github.com/luis-cieza-silva/driftmend/blob/main/guide/README.md) has the detail of each command.
