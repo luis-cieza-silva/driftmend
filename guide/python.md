@@ -128,5 +128,5 @@ If the Excel file changed, the program ends before it loads anything, and the da
 | `state="folder/"` | Where it keeps the files to compare with. Without it, `.driftmend/` next to your code |
 | `timeout=300` | The most seconds that the function can take |
 
-- **In Colab, that folder is lost when the session ends.** Use `state` with a folder of your Google Drive.
+- **In Colab, the files of the session are lost when it ends.** Use `state` with a folder of your Google Drive. It was tested in Jupyter, and not in Colab yet.
 - **Two functions with the same name in one folder share what is kept.** Give them different names, or use `state`.

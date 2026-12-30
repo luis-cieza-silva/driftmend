@@ -2,7 +2,7 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-30
 
 - `run` also asks if it is the same data when a column has a longer name and moved to another place, such as "Product" in A and "Product name" in B. Before, it only said that the column was gone (#184).
 - `check` and `run` say once that a column has another name when the script reads it by its place, and not four times. `drm confirm`, or `--fix` if the change is clear, keeps the name of before in the table (#191).
