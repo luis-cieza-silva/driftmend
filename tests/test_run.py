@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
@@ -445,3 +446,14 @@ def test_the_commands(report, monkeypatch):
     assert use("run", script, "2022.xlsx", "--out", "table.xlsx").exit_code == 2
     assert use("show", script, 99).exit_code == 1
     assert use("accept", script).exit_code == 1
+
+    Path("by_name.py").write_text(BY_NAME)
+    script = "by_name.py"
+    report.write(2024, make_rows(["Department", "Total income", "Cost"], more=9))
+    use("run", script, "2022.xlsx", "--out", "table.csv")
+    asked = use("run", script, "2024.xlsx", "--out", "table.csv", "--ai")
+    assert "driftmend confirm by_name.py" in asked.output
+    confirmed = use("confirm", script, "--json")
+    assert confirmed.exit_code == 0
+    assert json.loads(confirmed.output)["outcome"] == "repaired"
+    assert use("confirm", script).exit_code == 1

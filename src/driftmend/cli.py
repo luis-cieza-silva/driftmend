@@ -28,6 +28,7 @@ from driftmend.outcome import Outcome, Run
 from driftmend.read import read_book
 from driftmend.run import StateError, run_script
 from driftmend.run import accept as accept_table
+from driftmend.run import confirm as confirm_repair
 from driftmend.run import undo as undo_repair
 from driftmend.run_view import as_data as run_as_data
 from driftmend.run_view import render as render_run
@@ -406,6 +407,37 @@ def accept(
 @app.command(
     epilog="""Examples:
 
+  driftmend confirm transform.py"""
+)
+def confirm(
+    script: _Script,
+    state: _StateFolder = None,
+    timeout: Annotated[
+        int, typer.Option(min=1, help="Most seconds to wait for the script.")
+    ] = TIMEOUT,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Repair the script if the columns that run asked about are the same data.
+
+    Read them first: if they are not, the table would be wrong. The repair is tested as
+    with run --fix. Use undo to go back.
+    """
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = confirm_repair(script, root=state, timeout=timeout)
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    _show_run(result, for_ai, as_json)
+    if result.outcome is Outcome.STOPPED:
+        raise typer.Exit(code=1)
+
+
+@app.command(
+    epilog="""Examples:
+
   driftmend undo transform.py"""
 )
 def undo(
@@ -414,7 +446,7 @@ def undo(
     for_ai: _ForAI = False,
     as_json: _AsJson = False,
 ) -> None:
-    """Put back the script that was there before the last repair of run --fix."""
+    """Put back the script that was there before the last repair."""
     try:
         if for_ai and as_json:
             raise StateError("Use --ai or --json, not both.")
