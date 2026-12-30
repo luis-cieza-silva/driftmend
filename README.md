@@ -86,7 +86,7 @@ Now your script understands both names, and `table.csv` has the sales of Februar
 
 ## What to know before you use it
 
-It works in the terminal, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it.
+It works in the terminal and from Python, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it.
 
 **Status:** early development. The commands can still change.
 
@@ -98,9 +98,9 @@ pip install driftmend
 
 It needs Python 3.12 or newer. Install it in the same environment as your script, with pandas and everything else that it uses. The command is `drm`, and `driftmend` does the same.
 
-## Use it with your script
+## Use it with your script, in the terminal
 
-1. **Put your code in a function `transform(path)`**, as in the example. It reads one Excel file with pandas, returns the table (a DataFrame) and does nothing else.
+1. **Put your code in a function `transform(path)`, in a `.py` file**, as in the example. It reads one Excel file with pandas, returns the table (a DataFrame) and does nothing else.
 2. **Make the first table with a file that your script reads well, and review it.** The next files are compared with that one.
 3. **Use the same command with each new file.**
 
@@ -115,7 +115,33 @@ If it stops, look at what it says:
 
 `drm undo transform.py` goes back to the script of before a repair.
 
-**To only look,** without changing or saving anything:
+## Use it in your ETL or in a notebook
+
+Without the terminal, and with a function that has any name:
+
+```python
+import driftmend
+import pandas as pd
+
+
+def clean(path):
+    df = pd.read_excel(path, sheet_name="Sales")
+    return df[["Product", "Total"]]
+
+
+result = driftmend.run(clean, file="february.xlsx", out="table.csv")
+
+if result.ok:
+    print(result.table)  # a DataFrame, ready to load in your database
+else:
+    print(result)  # what changed, in which line, and what to do
+```
+
+It works the same in a program and in Jupyter. **We recommend one function that takes the path, returns the table and does nothing else.** [If your code has another format, here is what to do](https://github.com/luis-cieza-silva/driftmend/blob/main/guide/python.md).
+
+## Only look at the files
+
+Without changing or saving anything:
 
 ```
 drm check transform.py --before january.xlsx --after february.xlsx

@@ -6,8 +6,8 @@ from typer.testing import CliRunner
 
 from driftmend.check import Verdict
 from driftmend.cli import app
+from driftmend.delivery import StateError, accept, find_difference, run_script
 from driftmend.outcome import Outcome, read_record
-from driftmend.run import StateError, accept, find_difference, run_script
 from driftmend.run_view import render
 from driftmend.state import State
 

@@ -86,7 +86,7 @@ Ahora tu script entiende los dos nombres, y `tabla.csv` tiene las ventas de febr
 
 ## Qué saber antes de usarlo
 
-Funciona en la terminal, en tu computadora. No usa IA ni envía nada a ningún lugar. Nunca modifica tus Excel, y solo cambia tu script si se lo pides. Sus mensajes están en inglés.
+Funciona en la terminal y desde Python, en tu computadora. No usa IA ni envía nada a ningún lugar. Nunca modifica tus Excel, y solo cambia tu script si se lo pides. Sus mensajes están en inglés.
 
 **Estado:** desarrollo inicial. Los comandos todavía pueden cambiar.
 
@@ -98,9 +98,9 @@ pip install driftmend
 
 Necesita Python 3.12 o más reciente. Instálalo en el mismo entorno que tu script, con pandas y lo demás que use. El comando es `drm`, y `driftmend` hace lo mismo.
 
-## Úsalo con tu script
+## Úsalo con tu script, en la terminal
 
-1. **Pon tu código en una función `transform(path)`**, como en el ejemplo. Lee un Excel con pandas, devuelve la tabla (un DataFrame) y no hace nada más.
+1. **Pon tu código en una función `transform(path)`, en un archivo `.py`**, como en el ejemplo. Lee un Excel con pandas, devuelve la tabla (un DataFrame) y no hace nada más.
 2. **Haz la primera tabla con un archivo que tu script lea bien, y revísala.** Los siguientes archivos se comparan con ese.
 3. **Usa el mismo comando con cada archivo nuevo.**
 
@@ -115,7 +115,47 @@ Si se detiene, mira qué dice:
 
 `drm undo transformar.py` vuelve al script anterior a una reparación.
 
-**Para solo mirar,** sin cambiar ni guardar nada:
+## Úsalo en tu ETL o en un notebook
+
+Sin la terminal, y con una función que se llame como quieras:
+
+```python
+import driftmend
+import pandas as pd
+
+
+def limpiar(archivo):
+    df = pd.read_excel(archivo, sheet_name="Ventas")
+    return df[["Producto", "Total"]]
+
+
+resultado = driftmend.run(limpiar, file="febrero.xlsx", out="tabla.csv")
+
+if resultado.ok:
+    print(resultado.table)  # un DataFrame, listo para cargar en tu base
+else:
+    print(resultado)  # qué cambió, en qué línea y qué hacer
+```
+
+Funciona igual en un programa y en Jupyter.
+
+**Te recomendamos este formato:** una función que recibe la ruta del Excel, lo lee con pandas, devuelve la tabla y no hace nada más. Cargar la tabla en una base va después, con `resultado.table`. Si además la guardas en su propio archivo `.py` y la llamas `transform`, driftmend también puede repararla.
+
+**Si tu código es distinto,** casi siempre basta un cambio pequeño:
+
+| Tu código | Qué hacer |
+|---|---|
+| Una función con otro nombre | Nada: úsala como está |
+| Una celda de Colab o Jupyter | Define la función en una celda y usa `driftmend.run` en otra |
+| Líneas sueltas, sin función | Pon `def limpiar(archivo):` arriba, agrega sangría, usa `archivo` en `read_excel` y termina con `return df` |
+| Una función que también carga la base | Divídela en dos: una devuelve la tabla y otra la carga |
+| Código que no es Python, como R o SQL | No funciona con `run`. `drm compare` sí te dice qué cambió en los Excel |
+
+La [guía](https://github.com/luis-cieza-silva/driftmend/blob/main/guide/python.md), en inglés, tiene un ETL completo y las demás opciones.
+
+## Solo mirar los archivos
+
+Sin cambiar ni guardar nada:
 
 ```
 drm check transformar.py --before enero.xlsx --after febrero.xlsx

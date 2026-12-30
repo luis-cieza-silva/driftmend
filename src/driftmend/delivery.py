@@ -56,12 +56,14 @@ def run_script(
     fix: bool = False,
     earlier: Path | None = None,
     root: Path | None = None,
+    folder: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Run:
     """Write the table of a file in `out`, or leave `out` as it was and say why.
 
     It never changes the file. It changes the script only with `fix`, if all that
     changed is clear, and after testing the repair with a file of each form of before.
+    `folder` is where what the script imports is, if it is not next to it.
     """
     _find_out_problem(out)
     state = State(script, root)
@@ -75,7 +77,7 @@ def run_script(
         script_hash=_hash(script),
         folder=str(state.folder),
     )
-    runner = _Runner(script, state, run.number, timeout)
+    runner = _Runner(script, state, run.number, timeout, folder)
     if earlier:
         runner.learn(run, earlier, file)
     runner.decide(run, file, accept_doubts, fix)
@@ -206,7 +208,15 @@ def undo(script: Path, *, root: Path | None = None) -> Run:
 
 
 class _Runner:
-    def __init__(self, script: Path, state: State, number: int, timeout: float):
+    def __init__(
+        self,
+        script: Path,
+        state: State,
+        number: int,
+        timeout: float,
+        folder: Path | None = None,
+    ):
+        self._folder = folder
         self._script = script
         self._state = state
         self._number = number
@@ -454,6 +464,7 @@ class _Runner:
             after,
             [form.example.file for form in forms],
             confirmed=confirmed,
+            folder=self._folder,
             timeout=self._timeout,
         )
 

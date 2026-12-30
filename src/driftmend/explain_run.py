@@ -5,6 +5,7 @@ used, why it matters and what to do. AI agents get `check_view` and `run_view`.
 """
 
 import os
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -12,6 +13,8 @@ from driftmend.check import Check, Finding, Kind, ScriptError, Verdict
 from driftmend.notes import Note, Page, Part, count, join_words
 from driftmend.outcome import BrokenExample, Outcome, Run
 
+# Without the names of a group of columns, which have another way to be changed.
+_RENAMED = re.compile(r'"([^"›]+)" is now "([^"›]+)"')
 # Changes without an effect that are shown. All of them are in the JSON.
 _MAX_HARMLESS = 8
 
@@ -101,22 +104,28 @@ def explain_check(check: Check, script: str, file: str) -> Page:
     return Page(answer, "bold yellow", lines, tuple(parts))
 
 
-def explain_run(run: Run) -> Page:
-    """Return the page of `run`, `accept`, `confirm` and `undo`."""
-    answer, style = _answer(run)
-    script = os.path.basename(run.folder) or "the script"
+def explain_run(run: Run, function: str = "", place: str = "") -> Page:
+    """Return the page of `run`, `accept`, `confirm` and `undo`.
+
+    If the code is a function that is not in its own script, `function` is its name and
+    `place` is where its lines are.
+    """
+    answer, style = _answer(run, function or "the script")
+    script = place or os.path.basename(run.folder) or "the script"
     parts = [*_explain_earlier(run)]
     if run.broken:
-        text = "The script has to read the new file and also those of before."
+        who = function or "The script"
+        text = f"{who} has to read the new file and also those of before."
         lines = (*map(_tell_broken, run.broken), text)
-        parts.append(Part("Files of before that the script does not read well", lines))
+        title = f"Files of before that {function or 'the script'} does not read well"
+        parts.append(Part(title, lines))
     if run.check and run.outcome in (Outcome.REPAIRED, Outcome.ACCEPTED):
         # It is already solved, so only what was different matters.
         lines = tuple(_name_finding(finding) for finding in run.check.findings)
         if lines:
             parts.append(Part(f"What changed in {run.file}", lines))
     elif run.check:
-        parts += _explain_findings(run.check, script)
+        parts += _explain_findings(run.check, script, function)
     if run.left_out_index and run.outcome in (Outcome.FIRST, Outcome.ACCEPTED):
         some = ", ".join(map(str, run.left_out_index))
         text = f"The names of the rows ({some}...) are not saved in the table."
@@ -124,7 +133,11 @@ def explain_run(run: Run) -> Page:
         parts.append(Part("Check this", lines))
     if run.guesses:
         parts.append(_explain_guesses(run))
-    if lines := _tell_what_to_do(run, script):
+    if function:
+        lines = _tell_what_to_do_in_python(run, function)
+    else:
+        lines = _tell_what_to_do(run, script)
+    if lines:
         title = "What to do now" if run.outcome is Outcome.STOPPED else ""
         parts.append(Part(title, lines))
     return Page(answer, style, _tell_state(run), tuple(parts))
@@ -142,12 +155,12 @@ def explain_history(records: Sequence[dict]) -> Page:
     return Page(title, "bold", tuple(lines))
 
 
-def _answer(run: Run) -> tuple[str, str]:
+def _answer(run: Run, who: str) -> tuple[str, str]:
     out = _shorten(run.out)
     rows = count(run.rows or 0, "row")
     match run.outcome:
         case Outcome.STOPPED:
-            return _tell_stop(run)
+            return _tell_stop(run, who)
         case Outcome.FIRST:
             return f"{out} is ready: {rows} of {run.file}", "bold green"
         case Outcome.WITH_DOUBTS:
@@ -164,15 +177,15 @@ def _answer(run: Run) -> tuple[str, str]:
     return f"{out} is ready: {rows} of {run.file}", "bold green"
 
 
-def _tell_stop(run: Run) -> tuple[str, str]:
+def _tell_stop(run: Run, who: str) -> tuple[str, str]:
     start = f"Stopped with {run.file}"
     if run.broken:
-        return f"{start}: the script does not read well a file of before", "bold red"
+        return f"{start}: {who} does not read well a file of before", "bold red"
     if run.check and run.check.problem:
-        return f"{start}: the script could not be checked", "bold yellow"
+        return f"{start}: {who} could not be checked", "bold yellow"
     if run.check and run.check.verdict is Verdict.AFFECTED:
         what = "fails" if run.check.error else "gives a wrong table"
-        return f"{start}: the script {what} with it", "bold red"
+        return f"{start}: {who} {what} with it", "bold red"
     return f"{start}: the table may be wrong", "bold yellow"
 
 
@@ -196,18 +209,21 @@ def _tell_state(run: Run) -> tuple[str, ...]:
     return tuple(lines)
 
 
-def _explain_findings(check: Check, script: str) -> list[Part]:
+def _explain_findings(check: Check, script: str, function: str = "") -> list[Part]:
     parts = []
     if error := check.error:
         where = f" in line {error.line}" if error.line else ""
-        parts.append(Part(f"The error of the script{where}", (_tell_error(error),)))
+        if function and where:
+            where += f" of {script}"
+        title = f"The error of {function or 'the script'}{where}"
+        parts.append(Part(title, (_tell_error(error),)))
     # First what is sure, and the cause before what it does to the table.
     findings = sorted(
         check.findings, key=lambda found: (not found.is_sure, found.kind is Kind.TABLE)
     )
     if findings:
         title = f"{count(len(findings), 'thing')} to review"
-        notes = tuple(_explain(f, script, check.is_clear) for f in findings)
+        notes = tuple(_explain(f, script, check.is_clear, function) for f in findings)
         parts.append(Part(title, notes=notes, style="bold yellow"))
     elif check.error:
         text = "The reason is not in the columns or the sheets that changed."
@@ -222,7 +238,9 @@ def _explain_findings(check: Check, script: str) -> list[Part]:
     return parts
 
 
-def _explain(finding: Finding, script: str, all_clear: bool) -> Note:
+def _explain(
+    finding: Finding, script: str, all_clear: bool, function: str = ""
+) -> Note:
     words = _WORDS[finding.kind]
     where = ""
     if finding.lines:
@@ -233,6 +251,18 @@ def _explain(finding: Finding, script: str, all_clear: bool) -> Note:
         why = f"It is not sure that it matters. {why}"
     # If all is clear, the end of the page says how to repair it, only once.
     to_do = "" if all_clear else words.to_do
+    if function:
+        # These two are only our words, and never those of the file.
+        why, to_do = (
+            text.replace("The script", function).replace("the script", function)
+            for text in (why, words.to_do)
+        )
+        if finding.kind is Kind.NAME and (found := _RENAMED.match(finding.text)):
+            # With the new name only, it would not read the files of before.
+            to_do = (
+                "If it is the same data, add this after reading the file: "
+                f'df = df.rename(columns={{"{found[2]}": "{found[1]}"}})'
+            )
     return Note(_name_finding(finding), where=where, why=why, to_do=to_do)
 
 
@@ -298,6 +328,26 @@ def _tell_what_to_do(run: Run, script: str) -> tuple[str, ...]:
     if run.has_table and not any(example.error for example in run.broken):
         table = f"{_shorten(run.folder)}/pending/table.csv"
         lines.append(f"If the new table is right: drm accept {script}")
+        lines.append(f"The new table, to review it: {table}")
+    return tuple(lines)
+
+
+def _tell_what_to_do_in_python(run: Run, function: str) -> tuple[str, ...]:
+    if run.outcome is Outcome.FIRST:
+        return ("Review this table: the next files are compared with this one.",)
+    if run.outcome is Outcome.WITH_DOUBTS:
+        return ("The next files are not compared with this one.",)
+    if run.outcome is not Outcome.STOPPED:
+        return ()
+    lines = [f"Correct {function} so that it reads this file and also those of before."]
+    if run.guesses or run.can_be_repaired:
+        lines.append(
+            "driftmend can also repair it, if you save it in a .py file with a "
+            "function called transform."
+        )
+    if run.has_table and not any(example.error for example in run.broken):
+        table = f"{_shorten(run.folder)}/pending/table.csv"
+        lines.append("If the new table is right, use .accept() on this result.")
         lines.append(f"The new table, to review it: {table}")
     return tuple(lines)
 
