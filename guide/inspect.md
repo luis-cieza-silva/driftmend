@@ -6,7 +6,36 @@
 drm inspect report.xlsx
 ```
 
-Shows the sheets of an `.xlsx` or `.xls` file, the first and last rows of one of them placed as in Excel, and warnings about anything that could lead to wrong data, such as hidden rows, text with the color of its background, or numbers that Excel shows divided by 1,000.
+It reads an `.xlsx` or `.xls` file and shows three things:
+
+1. **What to review**, first what can give wrong data. It says what happens, with an example of the file, where it is, why it matters and what to do.
+2. **The sheets**, with those that have the same layout together.
+3. **An example of the data:** the titles and first rows of one sheet, placed as in Excel.
+
+## What it can find
+
+They are fixed rules, and not an AI. If a file has a problem that is not here, `inspect` does not see it, and "Nothing to review" does not mean that the values are right.
+
+| What it finds | Example |
+|---|---|
+| Numbers that Excel shows divided | Excel shows 149,277.5 and the file has 149,277,471.5 |
+| Hidden rows, columns or sheets | Rows 9 to 52 are hidden, with older years |
+| A code for missing data | -999999.999 repeats |
+| Totals that add that code | -9999999.99 |
+| Columns outside of what Excel prints | The newest years are not in the print area |
+| Formulas without a saved result | A program wrote the file, and nobody opened it in Excel |
+| Formulas with an old result | The file asks Excel to calculate again |
+| Cells with an empty text | A formula that was never calculated |
+| Sheets with macros, which are not read | |
+| Zeros that look like empty cells | |
+| Dates that are not possible | |
+| Content under merged cells | |
+| Cells that look empty because of their format | |
+| Rows too short to be seen | |
+| Text with the color of its background | White on white |
+| A wrong extension | The name says `.xls` and the content is `.xlsx` |
+
+## Other things to see
 
 If a sheet has a print area, `inspect` takes those rows from its columns and says how much content is outside: auxiliary calculations, notes, or data, such as newer years, if nobody updated the area. If there is content right next to it, `inspect` says in which columns the table may continue. Use `--range` to see them, because only the first cells of each row are shown. The area is only a hint, because nobody may have updated it.
 

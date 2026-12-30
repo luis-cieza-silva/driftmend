@@ -5,12 +5,19 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import cache
 
-from driftmend.book import BookWarning, Cell, CellType, Range, Sheet
+from driftmend.book import (
+    BookWarning,
+    Cell,
+    CellType,
+    Range,
+    Sheet,
+    WarningKind,
+)
 
 # In points. The smallest readable text needs about 5.
 _MIN_READABLE_HEIGHT = 5
 # Parts of a number format that are not digits: "text", \x, _x, *x and [Red].
-_LITERAL = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]')
+LITERAL = re.compile(r'"[^"]*"|\\.|_.|\*.|\[[^\]]*\]')
 _QUOTED = re.compile(r'"[^"]*"|\\.')
 _CONDITION = re.compile(r"\[[<>=]")
 _ELAPSED = re.compile(r"\[(h+|m+|s+)\]", re.IGNORECASE)
@@ -33,14 +40,17 @@ def impossible_dates_warnings(sheet: Sheet, cells: list[str]) -> list[BookWarnin
     return cell_warnings(
         sheet,
         cells,
+        WarningKind.IMPOSSIBLE_DATE,
         "These cells have a date format but are not possible dates. "
         "They are read as numbers.",
     )
 
 
-def cell_warnings(sheet: Sheet, cells: list[str], message: str) -> list[BookWarning]:
+def cell_warnings(
+    sheet: Sheet, cells: list[str], kind: WarningKind, message: str
+) -> list[BookWarning]:
     """Return one warning about these cells, or none if there are no cells."""
-    return [BookWarning(message, sheet.name, tuple(cells))] if cells else []
+    return [BookWarning(message, sheet.name, tuple(cells), kind)] if cells else []
 
 
 def undo_wrong_encoding(text: str) -> str:
@@ -68,7 +78,7 @@ def _to_byte(letter: str) -> bytes:
 def find_divisor(number_format: str) -> int:
     """Return the number Excel divides by before showing a value, usually 1."""
     # The first section is for positive numbers.
-    digits = _LITERAL.sub("", number_format).split(";")[0]
+    digits = LITERAL.sub("", number_format).split(";")[0]
     commas = _SCALING_COMMAS.search(digits)
     return 1000 ** len(commas[1]) if commas else 1
 
@@ -114,7 +124,7 @@ def _simplify_format(number_format: str) -> str:
             shown = ""
         return "x" if shown.strip() else ""
 
-    return _LITERAL.sub(replace, number_format)
+    return LITERAL.sub(replace, number_format)
 
 
 def find_format_problem(cell: Cell) -> str | None:
@@ -171,6 +181,7 @@ def scaled_numbers_warnings(sheet: Sheet) -> list[BookWarning]:
             "to them.",
             sheet.name,
             tuple(coordinates),
+            WarningKind.SCALED,
         )
         for divisor, coordinates in sorted(scaled.items())
     ]
@@ -228,27 +239,36 @@ def add_layout(
         ):
             zeros.append(cell.coordinate)
     return [
-        *cell_warnings(sheet, hidden, HIDDEN_WARNING),
-        *cell_warnings(sheet, tiny, "This content is in rows too short to read."),
+        *cell_warnings(sheet, hidden, WarningKind.HIDDEN, HIDDEN_WARNING),
+        *cell_warnings(
+            sheet,
+            tiny,
+            WarningKind.SHORT_ROW,
+            "This content is in rows too short to read.",
+        ),
         *cell_warnings(
             sheet,
             same_color,
+            WarningKind.SAME_COLOR,
             "This content has the color of its background, so Excel may not show it.",
         ),
         *cell_warnings(
             sheet,
             no_format,
+            WarningKind.NO_FORMAT,
             "The number format of these cells hides their content, so they look empty.",
         ),
         *cell_warnings(
             sheet,
             zeros,
+            WarningKind.EMPTY_ZERO,
             "Excel shows these zeros as empty cells. Check that they are zeros and not "
             "missing data.",
         ),
         *cell_warnings(
             sheet,
             [sheet.cells[p].coordinate for p in find_covered(sheet)],
+            WarningKind.COVERED,
             "This content is covered by a merged range, so Excel does not show it.",
         ),
     ]

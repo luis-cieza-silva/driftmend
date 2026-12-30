@@ -200,9 +200,9 @@ def inspect(
     elif differences:
         Screen().show_text(render(result))
     elif has_cell_options:
-        Screen().show_sheet(result)
+        Screen().show_sheet(result, book)
     else:
-        Screen().show_summary(result, list_sheets(book), str(file))
+        Screen().show_summary(book, str(file))
 
 
 @app.command(

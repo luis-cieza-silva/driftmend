@@ -149,6 +149,27 @@ class Sheet:
         return Range(min(rows), min(columns), max(rows), max(columns))
 
 
+class WarningKind(StrEnum):
+    """What a warning is about, to explain it to people in other words."""
+
+    SCALED = "scaled"
+    FILLER = "filler"
+    FILLER_SUM = "filler sum"
+    HIDDEN = "hidden"
+    SHORT_ROW = "short row"
+    SAME_COLOR = "same color"
+    NO_FORMAT = "no format"
+    EMPTY_ZERO = "empty zero"
+    COVERED = "covered"
+    IMPOSSIBLE_DATE = "impossible date"
+    EMPTY_TEXT = "empty text"
+    NOT_CALCULATED = "not calculated"
+    OLD_RESULT = "old result"
+    MACROS = "macros"
+    EXTENSION = "extension"
+    OTHER = "other"
+
+
 @dataclass(frozen=True, slots=True)
 class BookWarning:
     """Something the user must know before trusting the values."""
@@ -157,6 +178,7 @@ class BookWarning:
     message: str
     sheet: str | None = None
     cells: tuple[str, ...] = ()
+    kind: WarningKind = field(default=WarningKind.OTHER, compare=False)
 
 
 @dataclass(slots=True)

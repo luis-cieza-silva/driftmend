@@ -92,8 +92,14 @@ def test_people_see_it_without_rounding():
     assert "-999,999.00" in lines[1]
 
 
-@pytest.mark.parametrize("options", [[], ["--ai"]])
-def test_inspect_warns(tmp_path, options):
+@pytest.mark.parametrize(
+    ("options", "text"),
+    [
+        ([], "-999,999.999 may be a code for missing data"),
+        (["--ai"], "The number -999999.999 repeats"),
+    ],
+)
+def test_inspect_warns(tmp_path, options, text):
     path = tmp_path / "report.xlsx"
     with xlsxwriter.Workbook(path) as workbook:
         sheet = workbook.add_worksheet()
@@ -101,4 +107,4 @@ def test_inspect_warns(tmp_path, options):
 
     output = CliRunner().invoke(app, ["inspect", str(path), *options]).output
 
-    assert "The number -999999.999 repeats" in output
+    assert text in output

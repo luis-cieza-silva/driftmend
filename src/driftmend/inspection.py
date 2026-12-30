@@ -243,7 +243,7 @@ def show_cells(
         if block is not None and position in block
     ]
     described = [
-        _describe_cell(cell) | ({"hidden": True} if sheet.is_hidden(cell) else {})
+        describe_cell(cell) | ({"hidden": True} if sheet.is_hidden(cell) else {})
         for cell in cells
     ]
     if short_numbers:
@@ -395,24 +395,8 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
         "used_range": str(sheet.used_range) if sheet.used_range else None,
         "cells_with_content": len(sheet.cells),
     }
-    if sheet.print_areas:
-        # Without the hidden cells, which are described on their own.
-        outside = [
-            position
-            for position, cell in sheet.cells.items()
-            if not sheet.is_printed(cell)
-            and not sheet.is_hidden(cell)
-            and _has_content([cell])
-        ]
-        description["print_area"] = {
-            "ranges": [str(area) for area in sheet.print_areas],
-            "cells_outside": len(outside),
-            "first_outside": sheet.cells[min(outside)].coordinate if outside else None,
-            # The table goes on there if the area is old, as with newer years.
-            "next_columns": _join_consecutive(
-                sorted(_find_next_columns(sheet)), get_column_letter
-            ),
-        }
+    if area := describe_print_area(sheet):
+        description["print_area"] = area
     if sheet.merged:
         description["merged"] = _some(map(str, sheet.merged), max_listed)
     if sheet.hidden_rows:
@@ -429,6 +413,29 @@ def _describe(sheet: Sheet, max_listed: int = _MAX_LISTED) -> dict:
             "left_out": max(0, len(blocks) - max_listed),
         }
     return description
+
+
+def describe_print_area(sheet: Sheet) -> dict | None:
+    """Say what the sheet prints, and how much content is outside."""
+    if not sheet.print_areas:
+        return None
+    # Without the hidden cells, which are described on their own.
+    outside = [
+        position
+        for position, cell in sheet.cells.items()
+        if not sheet.is_printed(cell)
+        and not sheet.is_hidden(cell)
+        and _has_content([cell])
+    ]
+    return {
+        "ranges": [str(area) for area in sheet.print_areas],
+        "cells_outside": len(outside),
+        "first_outside": sheet.cells[min(outside)].coordinate if outside else None,
+        # The table goes on there if the area is old, as with newer years.
+        "next_columns": _join_consecutive(
+            sorted(_find_next_columns(sheet)), get_column_letter
+        ),
+    }
 
 
 def _find_changes(book: Book) -> _Changes:
@@ -469,7 +476,7 @@ def _describe_common(change: Change, max_text: int | None) -> dict:
     """Describe what is the same in all the cells of a change."""
     if change.cell is None:
         return {}
-    description = _describe_cell(change.cell, max_text)
+    description = describe_cell(change.cell, max_text)
     del description["cell"]
     if change.kind is Kind.MARKS:
         del description["value"], description["type"]
@@ -499,8 +506,8 @@ def _find_next_columns(sheet: Sheet) -> set[int]:
     }
 
 
-def _sample(sheet: Sheet, head: int, tail: int) -> dict:
-    """Return the first and last visible rows of a sheet.
+def find_visible_rows(sheet: Sheet) -> tuple[dict[int, list[Cell]], bool]:
+    """Return the rows that show the table, and whether they leave out some columns.
 
     A row with only spaces looks empty, and would take the place of a note or a total.
     So would the calculations far from the print area, if there is one. The notes below
@@ -526,6 +533,12 @@ def _sample(sheet: Sheet, head: int, tail: int) -> dict:
     for cell in printed if is_partial else shown:
         rows.setdefault(cell.row, []).append(cell)
     rows = {number: cells for number, cells in rows.items() if _has_content(cells)}
+    return rows, is_partial
+
+
+def _sample(sheet: Sheet, head: int, tail: int) -> dict:
+    """Return the first and last visible rows of a sheet."""
+    rows, is_partial = find_visible_rows(sheet)
     if not rows:
         return {}
     numbers = list(rows)
@@ -536,7 +549,7 @@ def _sample(sheet: Sheet, head: int, tail: int) -> dict:
     skipped = {}
     for number in numbers:
         shown = rows[number][:_MAX_SAMPLE_CELLS_PER_ROW]
-        cells += [_describe_cell(cell, _MAX_SAMPLE_TEXT) for cell in shown]
+        cells += [describe_cell(cell, _MAX_SAMPLE_TEXT) for cell in shown]
         if len(shown) < len(rows[number]):
             skipped[str(number)] = len(rows[number]) - len(shown)
     return {
@@ -558,7 +571,7 @@ def _has_content(cells: list[Cell]) -> bool:
     )
 
 
-def _describe_cell(cell: Cell, max_text: int | None = None) -> dict:
+def describe_cell(cell: Cell, max_text: int | None = None) -> dict:
     description = {
         "cell": cell.coordinate,
         "value": _plain_value(cell.value),

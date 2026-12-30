@@ -2,6 +2,10 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
+## [Unreleased]
+
+- `inspect` explains each thing to review: an example of the file, where it is, why it matters and what to do. It says once what repeats in many sheets, joins the sheets with the same layout, and always shows some data as an example. `--ai` and `--json` do not change.
+
 ## [0.1.0] - 2026-12-30
 
 First version on PyPI. The command is `drm`, and also `driftmend`.

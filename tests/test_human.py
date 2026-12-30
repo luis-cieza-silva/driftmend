@@ -8,8 +8,14 @@ import xlsxwriter
 from rich.console import Console
 from typer.testing import CliRunner
 
-from driftmend._shared import HIDDEN_WARNING
-from driftmend.book import Book, BookWarning, Cell, CellType, Visibility
+from driftmend.book import (
+    Book,
+    BookWarning,
+    Cell,
+    CellType,
+    Visibility,
+    WarningKind,
+)
 from driftmend.cli import app
 from driftmend.detect import FileType
 from driftmend.human import Screen
@@ -18,7 +24,6 @@ from driftmend.inspection import (
     render,
     show_cells,
     show_differences,
-    summarize,
 )
 
 from .sheets import make_sheet
@@ -33,13 +38,15 @@ def draw(show, width=100, encoding="utf-8", **options):
 
 
 def make_book(*sheets):
+    for position, sheet in enumerate(sheets, start=1):
+        sheet.position = position
     return Book("report.xlsx", FileType.XLSX, list(sheets))
 
 
 def draw_cells(rows, width=100, cells=None, **options):
     book = make_book(make_sheet(rows, **options))
     data = show_cells(book, None, cells)
-    text = draw(lambda screen: screen.show_sheet(data), width)
+    text = draw(lambda screen: screen.show_sheet(data, book), width)
     return text.partition("\nCells ")[2].splitlines()[1:]
 
 
@@ -90,7 +97,8 @@ def test_dates_are_written_without_an_empty_time():
     for row, value in enumerate(values, start=1):
         sheet.cells[row, 1] = Cell(row, 1, value, CellType.DATE)
 
-    text = draw(lambda s: s.show_sheet(show_cells(make_book(sheet), None, None)))
+    book = make_book(sheet)
+    text = draw(lambda s: s.show_sheet(show_cells(book, None, None), book))
 
     lines = text.partition("\nCells ")[2].splitlines()[2:]
     assert [line.split(maxsplit=1)[1] for line in lines[:4]] == [
@@ -120,53 +128,94 @@ def test_numbers(value, shown):
     sheet = make_sheet([[value]])
     if value is True:
         sheet.cells[1, 1] = type(sheet.cells[1, 1])(1, 1, True, CellType.BOOLEAN)
-    data = show_cells(make_book(sheet), None, None)
+    book = make_book(sheet)
+    data = show_cells(book, None, None)
 
-    assert f"  1  {shown:>3}\n" in draw(lambda screen: screen.show_sheet(data))
+    assert f"  1  {shown:>3}\n" in draw(lambda screen: screen.show_sheet(data, book))
 
 
-def test_hidden_content_has_its_own_section():
-    rows = [["Region", 2023, 2024], ["Lima", 1, 2], ["Cusco", 3, 4]]
+def draw_summary(book, width=100, path="report.xlsx", **options):
+    text = draw(lambda screen: screen.show_summary(book, path), width, **options)
+    return "\n".join(line.rstrip() for line in text.split("\n"))
+
+
+def test_the_summary_says_what_each_part_is():
+    book = make_book(*(make_sheet(ROWS + ROWS[2:], f"20{n}") for n in range(10, 60)))
+
+    text = draw_summary(book, path="my report.xlsx")
+
+    assert "report.xlsx: 50 sheets\nNothing to review\n  It does not check if" in text
+    assert "Sheets in this file, together if they have the same layout\n" in text
+    assert "  2010 to 2059  50 sheets\n" in text
+    assert 'Example of the data: first rows of sheet "2010"\n' in text
+    assert "1,258,549,981.34" in text
+    assert "drm inspect 'my report.xlsx' --sheet 2010" in text
+
+
+def test_the_summary_of_one_sheet():
+    text = draw_summary(make_book(make_sheet(ROWS)))
+
+    assert "report.xlsx: 1 sheet\n" in text
+    assert "Sheets in this file\n  Data  10 cells\n" in text
+    assert "Example of the data: first rows\n" in text
+
+
+def test_only_some_groups_of_sheets_are_shown():
+    sheets = [make_sheet([[f"{n} {k}"] for k in range(n)], f"S{n}") for n in range(30)]
+
+    text = draw_summary(make_book(*sheets))
+
+    assert "  S0   empty\n" in text
+    assert "  … 18 more. Use --list-sheets to see all.\n" in text
+
+
+def test_things_to_review_are_numbered_and_explained():
+    rows = [["Region", 2023, 2024], ["Lima", 11, 22], ["Cusco", 33, 44]]
     secret = make_sheet([["draft"]], "Secret", visibility=Visibility.HIDDEN)
     book = make_book(make_sheet(rows, hidden_columns={2}), secret)
+    book.warnings = [BookWarning("The file is odd.")]
 
-    summary, sheets = summarize(book), list_sheets(book)
-    text = draw(lambda screen: screen.show_summary(summary, sheets, "report.xlsx"))
+    text = draw_summary(book)
 
-    assert "Hidden in Excel\n" in text
+    assert "2 things to review\n" in text
+    assert "  1.  Part of the table is hidden in Excel\n" in text
     assert (
-        "! Data: column B, 3 cells. Similar to the visible table next to it.\n" in text
+        '      Example         B1 of "Data" has 2023, and you do not see it\n' in text
     )
-    assert "! Secret: the whole sheet, 1 cell.\n" in text
+    assert "      Why it matters  A script reads the hidden cells too.\n" in text
+    assert "  2.  The file is odd\n" in text
+    assert "  Secret  1 cell, hidden\n" in text
 
 
-def test_hidden_content_is_mentioned_with_too_many_sheets():
-    book = make_book(
-        *(make_sheet([["a"], ["b"]], f"S{n}", hidden_rows={2}) for n in range(900))
-    )
-    book.warnings = [BookWarning(HIDDEN_WARNING, "S1", ("A2",))]
-    summary, sheets = summarize(book), list_sheets(book)
-    assert "omitted" in summary
+def test_hidden_rows_between_the_data_are_counted():
+    rows = [["Year", "Total", "Rest"], *([n, n, n] for n in range(1, 9))]
+    book = make_book(make_sheet(rows, hidden_rows={3, 4, 5}))
 
-    text = draw(lambda screen: screen.show_summary(summary, sheets, "report.xlsx"))
-
-    assert "Hidden in Excel" not in text
-    assert HIDDEN_WARNING in text
+    assert "  … 3 rows hidden in Excel\n" in draw_summary(book)
 
 
-def test_the_summary_shows_each_sheet_in_one_line():
-    sheets = [make_sheet(ROWS, f"20{n}") for n in range(10, 60)]
-    book = make_book(*sheets)
+@pytest.mark.parametrize("width", [60, 80, 120])
+def test_the_summary_fits_in_the_window(width):
+    rows = [["A long title " * 9], *([f"name {n}", *range(20)] for n in range(9))]
+    book = make_book(*(make_sheet(rows, f"A sheet {n}") for n in range(12)))
+    cells = tuple(f"B{n}" for n in range(2, 9))
+    book.warnings = [
+        BookWarning("m", sheet.name, cells, WarningKind.EMPTY_ZERO)
+        for sheet in book.sheets
+    ]
 
-    text = draw(
-        lambda s: s.show_summary(summarize(book), list_sheets(book), "my report.xlsx")
-    )
+    lines = draw_summary(book, width).splitlines()
 
-    assert "2010      10  A1:C4" in " ".join(text.split("  1  ")[1].split("\n")[:1])
-    assert "… 10 more. Use --list-sheets to see all." in text
-    assert "First rows of 2010" in text
-    assert "drm inspect 'my report.xlsx' --sheet 2010" in text
-    assert len(text.splitlines()) < 70
+    assert max(map(len, lines)) <= width
+
+
+def test_all_the_sheets_can_be_listed():
+    book = make_book(*(make_sheet(ROWS, f"S{n}") for n in range(60)))
+
+    text = draw(lambda screen: screen.show_sheets(list_sheets(book)))
+
+    assert "All the sheets in this file\n" in text
+    assert "S59" in text
 
 
 def test_texts_cannot_add_styles_or_control_the_terminal():
@@ -177,8 +226,9 @@ def test_texts_cannot_add_styles_or_control_the_terminal():
     )
 
     def show(screen):
-        screen.show_summary(summarize(book), list_sheets(book), bad)
-        screen.show_sheet(show_cells(book, "1", None))
+        screen.show_summary(book, bad)
+        screen.show_sheets(list_sheets(book))
+        screen.show_sheet(show_cells(book, "1", None), book)
         screen.show_text(render(show_differences(book)))
 
     text = draw(show, width=200)
@@ -189,9 +239,10 @@ def test_texts_cannot_add_styles_or_control_the_terminal():
 
 
 def test_a_terminal_with_few_characters():
-    data = show_cells(make_book(make_sheet([["ñandú", 1], ["x" * 90, 2]])), None, None)
+    book = make_book(make_sheet([["ñandú", 1], ["x" * 90, 2]]))
+    data = show_cells(book, None, None)
 
-    text = draw(lambda screen: screen.show_sheet(data), width=50, encoding="ascii")
+    text = draw(lambda s: s.show_sheet(data, book), width=50, encoding="ascii")
 
     assert "?and?" in text
     assert "xxx. " in text
@@ -214,8 +265,8 @@ def test_the_commands_are_for_people_by_default(file):
         assert result.exit_code == 0, result.output
         return result.stdout
 
-    assert "First rows of Sheet1" in run("inspect", file)
-    assert "Cells A1:A1" in run("inspect", file, "--sheet", "1")
+    assert "Example of the data: first rows" in run("inspect", file)
+    assert 'Cells of sheet "Sheet1", A1:A1' in run("inspect", file, "--sheet", "1")
     assert "Sheet1" in run("inspect", file, "--list-sheets")
 
 

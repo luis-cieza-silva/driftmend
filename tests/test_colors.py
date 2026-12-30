@@ -126,7 +126,7 @@ def test_it_is_marked_for_agents_and_people(tmp_path):
     data = show_cells(book, None, None)
 
     assert "A1 0 [invisible" in render(data)
-    text = draw(lambda screen: screen.show_sheet(data))
+    text = draw(lambda screen: screen.show_sheet(data, book))
     assert "look empty in Excel, shown in gray: 1." in text
     cells = book.sheets[0].cells.values()
     assert [is_invisible(cell) for cell in cells] == [True, False]

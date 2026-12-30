@@ -33,6 +33,7 @@ from driftmend.book import (
     ReadError,
     Sheet,
     Visibility,
+    WarningKind,
 )
 from driftmend.colors import xls_hides_text
 from driftmend.detect import FileType
@@ -91,7 +92,9 @@ def _read(content: bytes, name: str) -> Book:
             sheet.print_areas = _read_print_areas(workbook, source)
         elif not sheet.is_chart:
             message = "This sheet holds macros, and its content was not read."
-            book.warnings.append(BookWarning(message, sheet_name))
+            book.warnings.append(
+                BookWarning(message, sheet_name, kind=WarningKind.MACROS)
+            )
         book.sheets.append(sheet)
     return book
 
@@ -182,6 +185,7 @@ def _read_cells(
         *cell_warnings(
             sheet,
             empty_texts,
+            WarningKind.EMPTY_TEXT,
             "These cells hold empty text. They may be formulas that were never "
             "calculated. Open the file in Excel to check.",
         ),
