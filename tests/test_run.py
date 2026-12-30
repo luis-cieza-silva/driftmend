@@ -1,14 +1,15 @@
 import json
+from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
-from xltidy.check import Verdict
-from xltidy.cli import app
-from xltidy.outcome import Outcome
-from xltidy.run import StateError, accept, find_difference, run_script
-from xltidy.run_view import render
-from xltidy.state import State
+from driftmend.check import Verdict
+from driftmend.cli import app
+from driftmend.outcome import Outcome
+from driftmend.run import StateError, accept, find_difference, run_script
+from driftmend.run_view import render
+from driftmend.state import State
 
 from .scripts import (
     BY_NAME,
@@ -77,7 +78,13 @@ def test_it_stops_and_does_not_touch_the_table(report, code):
     assert run.check.verdict is Verdict.AFFECTED
     assert report.out.read_bytes() == before
     names = {path.name for path in report.folder.iterdir()}
-    assert names == {".xltidy", "transform.py", "table.csv", "2022.xlsx", "2023.xlsx"}
+    assert names == {
+        ".driftmend",
+        "transform.py",
+        "table.csv",
+        "2022.xlsx",
+        "2023.xlsx",
+    }
 
 
 def test_it_says_how_old_the_table_that_stayed_is(report):
@@ -381,7 +388,7 @@ def test_what_is_kept_does_not_go_to_git(report):
     report.edit(BY_NAME)
     report.run(2022, make_rows())
 
-    assert (report.folder / ".xltidy" / ".gitignore").read_text() == "*\n"
+    assert (report.folder / ".driftmend" / ".gitignore").read_text() == "*\n"
 
 
 def test_where_it_is_kept(report, tmp_path_factory):
@@ -390,7 +397,7 @@ def test_where_it_is_kept(report, tmp_path_factory):
 
     report.run(2022, make_rows(), root=root)
 
-    assert not (report.folder / ".xltidy").exists()
+    assert not (report.folder / ".driftmend").exists()
     assert len(State(report.script, root).list_forms()) == 1
 
 
@@ -432,10 +439,21 @@ def test_the_commands(report, monkeypatch):
     assert "First table: 8 rows of 2022.xlsx in table.csv." in first.output
     assert stopped.exit_code == 1
     assert "table.csv is as it was before." in stopped.output
-    assert ".xltidy/transform.py/pending/table.csv" in stopped.output
+    assert ".driftmend/transform.py/pending/table.csv" in stopped.output
     assert "stopped" in history.output
     assert stopped.output.strip() in shown.output
     assert json.loads(accepted.output)["outcome"] == "accepted"
     assert use("run", script, "2022.xlsx", "--out", "table.xlsx").exit_code == 2
     assert use("show", script, 99).exit_code == 1
     assert use("accept", script).exit_code == 1
+
+    Path("by_name.py").write_text(BY_NAME)
+    script = "by_name.py"
+    report.write(2024, make_rows(["Department", "Total income", "Cost"], more=9))
+    use("run", script, "2022.xlsx", "--out", "table.csv")
+    asked = use("run", script, "2024.xlsx", "--out", "table.csv", "--ai")
+    assert "drm confirm by_name.py" in asked.output
+    confirmed = use("confirm", script, "--json")
+    assert confirmed.exit_code == 0
+    assert json.loads(confirmed.output)["outcome"] == "repaired"
+    assert use("confirm", script).exit_code == 1

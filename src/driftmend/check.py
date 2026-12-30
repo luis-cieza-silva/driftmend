@@ -9,26 +9,28 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 
-from xltidy._dates import hide_years, shorten_school_years
-from xltidy._local import run_locally
-from xltidy._process import RunError, clean
-from xltidy.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
-from xltidy.form import Column, simplify, tell_damaged, tell_names
-from xltidy.usage import Usage, read_usage
+from driftmend._dates import hide_years, shorten_school_years
+from driftmend._figures import COMMA, PERIOD, read_figure
+from driftmend._local import run_locally
+from driftmend._process import RunError, clean
+from driftmend.compare import Doubt, File, FileChange, Pair, SheetChange, compare_pair
+from driftmend.form import Column, simplify, tell_damaged, tell_names
+from driftmend.usage import Usage, read_usage
 
 TIMEOUT = 300
 # With fewer letters in common, a name is not worth a look.
 _ALIKE_NAME = 0.5
-_PROGRAM = "import xltidy._script as script\nscript.main()"
+_PROGRAM = "import driftmend._script as script\nscript.main()"
 _WHOLE = ["*"]
 # Cells that are named. Of the others, only how many.
 _MAX_CELLS = 5
 _SIDES = "start", "end"
+_MARKS = {COMMA: "comma", PERIOD: "period"}
 
 
 class Verdict(StrEnum):
@@ -91,6 +93,29 @@ class Check:
     # How many times the script ran.
     runs: int = 0
 
+    @property
+    def is_clear(self) -> bool:
+        """Tell whether there is only one way to repair all that it found."""
+        return (
+            self.verdict is Verdict.AFFECTED
+            and bool(self.findings)
+            and all(finding.is_clear for finding in self.findings)
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Guess:
+    """Two columns that seem to be the same one. Only a person can say it."""
+
+    sheet: str
+    before: str
+    before_letter: str
+    after: str
+    after_letter: str
+    # Where the name of before is now, if it is over another column: "Sales of 2022"
+    # when the guess is "Sales of 2023". Maybe that is the one that the script needs.
+    same_name_letter: str = ""
+
 
 @dataclass(frozen=True, slots=True)
 class Made:
@@ -108,6 +133,11 @@ class Review:
     # What it makes of the new file and of each example. Empty if it did not run.
     after: Made = field(default_factory=Made)
     examples: list[Made] = field(default_factory=list)
+    # What changed, and what the script uses of each sheet of the file before.
+    change: FileChange | None = None
+    used: dict = field(default_factory=dict)
+    # If all of them are right, what changed is clear. Empty if that is not enough.
+    guesses: list[Guess] = field(default_factory=list)
 
 
 def check_script(
@@ -126,24 +156,81 @@ def review_script(
     after: Path,
     examples: Sequence[Path] = (),
     *,
+    confirmed: Sequence[Guess] = (),
+    folder: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Review:
-    """Do the same, and return also the tables of the new file and of the examples."""
+    """Do the same, and return also the tables of the new file and of the examples.
+
+    There is no doubt about the columns that a person confirmed.
+    If the script is a copy, `folder` is where the real one is, with what it imports.
+    """
     try:
         usage = read_usage(script.read_bytes())
     except (SyntaxError, ValueError) as error:
         return Review(_stop(f"The script is not valid Python: {error}"))
-    change = compare_pair(before, after)
+    change = settle(compare_pair(before, after), confirmed)
     for file in (change.before, change.after):
         if file.problem:
             problem = f"{file.name} could not be compared. {file.problem}"
             return Review(_stop(problem))
     try:
-        answer, tables = _run(script, before, after, examples, change, timeout)
+        answer, tables = _run(script, before, after, examples, change, folder, timeout)
     except RunError as error:
         return Review(_stop(str(error)))
     made = [_read_made(name, answer, tables) for name in _name_tables(examples)]
-    return Review(judge(change, usage, answer), made[0], made[1:])
+    used = answer.get("before", {}).get("sheets", {})
+    check = judge(change, usage, answer)
+    guesses = []
+    if check.verdict is Verdict.AFFECTED and not check.is_clear:
+        guesses = _find_guesses(change, used)
+        if not judge(settle(change, guesses), usage, answer).is_clear:
+            guesses = []
+    return Review(check, made[0], made[1:], change, used, guesses)
+
+
+def _find_guesses(change: FileChange, used: dict) -> list[Guess]:
+    """Return the doubtful pairs of the columns that the script uses."""
+    return [
+        _make_guess(sheet, pair)
+        for sheet in change.sheets
+        for pair in sheet.pairs
+        if not pair.is_sure
+        and str(pair.before.index)
+        in (used.get(sheet.before.sheet) or {}).get("columns", {})
+    ]
+
+
+def _make_guess(sheet: SheetChange, pair: Pair) -> Guess:
+    before, after = pair.before, pair.after
+    same = [c for c in sheet.after.columns if c.exact_key == before.exact_key]
+    return Guess(
+        sheet.before.sheet,
+        before.name,
+        before.letter,
+        after.name,
+        after.letter,
+        same[0].letter if len(same) == 1 and same[0] is not after else "",
+    )
+
+
+def settle(change: FileChange, confirmed: Sequence[Guess]) -> FileChange:
+    """Take away the doubt of the pairs that are confirmed."""
+    if not confirmed:
+        return change
+    sheets = [
+        replace(
+            sheet,
+            pairs=[
+                replace(pair, doubt=None)
+                if _make_guess(sheet, pair) in confirmed
+                else pair
+                for pair in sheet.pairs
+            ],
+        )
+        for sheet in change.sheets
+    ]
+    return replace(change, sheets=sheets)
 
 
 def _name_tables(examples: Sequence[Path]) -> list[str]:
@@ -169,6 +256,7 @@ def _run(
     after: Path,
     examples: Sequence[Path],
     change: FileChange,
+    script_folder: Path | None,
     timeout: float,
 ) -> tuple[dict, dict[str, bytes]]:
     """Return what the program answers, and the tables that the script made."""
@@ -184,6 +272,7 @@ def _run(
         tables = {name: Path(folder, name, "table.csv") for name in names[1:]}
         request = {
             "script": str(script.resolve()),
+            "folder": str(script_folder.resolve()) if script_folder else "",
             "before": [str(copies["before"]), list_first_rows(change.before)],
             "after": [str(copies["after"]), list_first_rows(change.after)],
             "tables": {n: [str(copies[n]), str(path)] for n, path in tables.items()},
@@ -322,7 +411,7 @@ class _Judge:
             self._add(Kind.UNIT, text)
         self._review_letters(sheet, used, read)
         misread = read["misread"] if read else self._misread.get(now, {})
-        self._review_figures(sheet, used["misread"], misread)
+        self._review_figures(sheet, used, misread)
         _Columns(self, sheet, used, read).review()
 
     def _review_letters(
@@ -352,30 +441,44 @@ class _Judge:
             text = tell_damaged(sheet.damaged)
             self.harmless.append(f"{text} The script does not use that column.")
 
-    def _review_figures(self, sheet: SheetChange, before: dict, now: dict) -> None:
+    def _review_figures(self, sheet: SheetChange, used: dict, now: dict) -> None:
         """Look for the figures saved as text that the script leaves out or reads badly.
 
         If it was already so in the file before, that table was taken as a good one.
         """
         pairs = {pair.after.index: pair.before for pair in sheet.pairs}
-        for index, rows in now.items():
+        for index, found in now.items():
             column = pairs.get(int(index))
-            if column and str(column.index) in before:
+            old = used["marks"].get(str(column.index)) if column else None
+            mark, taken = found["mark"], found["taken"]
+            if column and str(column.index) in used["misread"] and old == mark:
                 continue
-            cells = [f"{_letter(int(index))}{row}" for row in rows[:_MAX_CELLS]]
-            if more := len(rows) - len(cells):
-                cells.append(f"{more:,} more")
-            *first, last = cells
-            where = f"{', '.join(first)} and {last}" if first else last
+            if taken and (mark == old or (taken == old and taken not in mark)):
+                # They are written as before, or what they have only is of thousands.
+                continue
             name = _quote(column) if column else f"column {_letter(int(index))}"
-            is_one = len(rows) == 1
-            text = (
-                f"In {name}, {len(rows):,} figure{' is' if is_one else 's are'} saved "
-                f"as text ({where}), and the script does not read "
-                f"{'it as a number' if is_one else 'them as numbers'}."
-            )
+            text = f"In {name}, {_tell_figures(int(index), found['rows'])}"
+            example = found["example"]
+            if taken:
+                ways = {read_figure(example, some) for some in _MARKS}
+                text += (
+                    f' with only one mark, such as "{example}". It cannot be known if '
+                    f"it is {max(ways):g} or {min(ways):g}, and the script takes "
+                    f"{read_figure(example, taken):g}."
+                )
+            else:
+                is_one = len(found["rows"]) == 1
+                wrong = f"read {'it as a number' if is_one else 'them as numbers'}"
+                is_other = mark in _MARKS and old in _MARKS and mark != old
+                if is_other:
+                    wrong = "read them well"
+                text += f", and the script does not {wrong}."
+                if mark == COMMA:
+                    text += f' Their decimal mark is the comma, as in "{example}".'
+                if is_other:
+                    text += f" In the file before it was the {_MARKS[old]}."
             lines = self._usage.find_name(column) if column else ()
-            self._add(Kind.TEXT, text, lines)
+            self._add(Kind.TEXT, text, lines, is_sure=not taken)
 
     def _is_only_sheet(self, sheet: SheetChange) -> bool:
         """Tell whether no other new sheet has the same columns."""
@@ -609,7 +712,15 @@ class _Columns:
             else:
                 text += ", and the script can be looking for it by its place."
                 lines = self._find_position(column)
-                self._judge._add(Kind.PLACE, text, lines, is_sure=False)
+                pair = self._pairs.get(index)
+                # The doubt is how the script looks for it, and not which one it is.
+                self._judge._add(
+                    Kind.PLACE,
+                    text,
+                    lines,
+                    is_sure=False,
+                    is_clear=bool(pair and pair.is_sure),
+                )
 
     def _tell_unused(self) -> None:
         """Say what changed in the columns that the script does not use."""
@@ -723,6 +834,17 @@ def _tell_texts(pair: Pair) -> str:
     if not pair.texts:
         return ""
     return f" ({pair.texts.count:,} of {pair.texts.total:,} texts are the same)"
+
+
+def _tell_figures(index: int, rows: list[int]) -> str:
+    """Return how many are saved as text, and where the first ones are."""
+    cells = [f"{_letter(index)}{row}" for row in rows[:_MAX_CELLS]]
+    if more := len(rows) - len(cells):
+        cells.append(f"{more:,} more")
+    *first, last = cells
+    where = f"{', '.join(first)} and {last}" if first else last
+    count = f"{len(rows):,} figure{' is' if len(rows) == 1 else 's are'}"
+    return f"{count} saved as text ({where})"
 
 
 def _quote(column: Column) -> str:

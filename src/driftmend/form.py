@@ -15,16 +15,17 @@ from statistics import median
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.datetime import to_excel
 
-from xltidy._conversions import is_blank, is_mark
-from xltidy._dates import (
+from driftmend._conversions import is_blank, is_mark
+from driftmend._dates import (
     as_plain_date,
     hide_periods,
     is_period,
     simplify_letters,
 )
-from xltidy._shared import find_covered, undo_wrong_encoding
-from xltidy._units import find_unit_phrase, find_unit_scale
-from xltidy.book import CellType, Range, Sheet
+from driftmend._figures import is_marked_figure
+from driftmend._shared import find_covered, undo_wrong_encoding
+from driftmend._units import find_unit_phrase, find_unit_scale
+from driftmend.book import CellType, Range, Sheet
 
 # Marks of a footnote at the end of a name: "[1]", "(2)", "1/" and "*".
 _FOOTNOTE = re.compile(r"\s*(?:\[\w{1,2}\]|\(\d{1,2}\)|(?<!\w)\d{1,2}/|\*+)\s*$")
@@ -278,14 +279,19 @@ def describe(sheet: Sheet) -> Form | None:
 
 
 def _find_texts(cells: _Cells, data: list[int]) -> dict[int, frozenset[str]]:
-    """Return what the columns of texts say, to know them if their name changes."""
+    """Return what the columns of texts say, to know them if their name changes.
+
+    A figure saved as text, such as "1,234.56", is another one each time.
+    """
     found, others = defaultdict(set), Counter()
     count = Counter()
     for row in data:
         for column, value in cells.rows[row].items():
             text = (
                 simplify(_FOOTNOTE.sub("", value))
-                if isinstance(value, str) and not is_mark(value)
+                if isinstance(value, str)
+                and not is_mark(value)
+                and not is_marked_figure(value)
                 else ""
             )
             if text:

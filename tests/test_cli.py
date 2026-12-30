@@ -7,7 +7,7 @@ import pytest
 from openpyxl import Workbook
 from typer.testing import CliRunner
 
-from xltidy.cli import app
+from driftmend.cli import app
 
 runner = CliRunner()
 
@@ -48,7 +48,7 @@ def test_the_examples_in_the_help_are_valid(monkeypatch, tmp_path, xlsx_file, co
     text = read_help(command) if command else read_help()
     title = "Examples:" if command else "How to use it:"
     lines = text.partition(title)[2].splitlines()
-    examples = [line[line.index("xltidy ") :] for line in lines if "xltidy " in line]
+    examples = [line[line.index("drm ") :] for line in lines if "drm " in line]
 
     assert examples
     for example in examples:
@@ -200,7 +200,7 @@ def test_inspect_rejects_an_unknown_file(tmp_path):
     result = runner.invoke(app, ["inspect", str(file)])
 
     assert result.exit_code == 1
-    assert "not a file type xltidy recognizes" in result.stderr
+    assert "not a file type driftmend recognizes" in result.stderr
 
 
 def test_inspect_rejects_a_missing_file():

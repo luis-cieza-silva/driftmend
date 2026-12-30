@@ -15,11 +15,11 @@ from rich.padding import Padding
 from rich.table import Table as Grid
 from rich.text import Text
 
-from xltidy._shared import HIDDEN_WARNING
-from xltidy.book import CellType, CellValue
-from xltidy.compare_view import Line
-from xltidy.fillers import is_all_nines
-from xltidy.hidden import HiddenBlock
+from driftmend._shared import HIDDEN_WARNING
+from driftmend.book import CellType, CellValue
+from driftmend.compare_view import Line
+from driftmend.fillers import is_all_nines
+from driftmend.hidden import HiddenBlock
 
 _MAX_SHEETS = 40
 _MAX_HIDDEN = 8
@@ -58,7 +58,7 @@ class Screen:
                 self._title(f"First rows of {_one_line(sheet['name'])}")
                 left_out = sample["cells_left_out"]
                 self._show_cells(sample["cells"], max(left_out.values(), default=0))
-                command = ["xltidy", "inspect", path, "--sheet", sheet["name"]]
+                command = ["drm", "inspect", path, "--sheet", sheet["name"]]
                 self._print("To see all its cells:", style="dim")
                 self._print_whole(f"  {_one_line(shlex.join(command))}", style="dim")
                 self._print()

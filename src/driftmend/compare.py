@@ -12,10 +12,18 @@ from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
 
-from xltidy._dates import find_latest_year_month, hide_periods
-from xltidy.book import ReadError
-from xltidy.form import Column, Form, count_shared, describe, simplify
-from xltidy.read import read_book
+from driftmend._dates import find_latest_year_month, hide_periods
+from driftmend._units import find_scale
+from driftmend.book import ReadError
+from driftmend.form import (
+    Column,
+    Form,
+    count_shared,
+    describe,
+    simplify,
+    simplify_exactly,
+)
+from driftmend.read import read_book
 
 EXTENSIONS = frozenset({".xls", ".xlsx", ".xlsm", ".xlsb", ".ods"})
 # Two names of a column are the same one, written in another way.
@@ -28,6 +36,7 @@ _ENOUGH_TEXTS = 4
 # second one, they have other content.
 _SAME_TEXTS = 0.8
 _OTHER_TEXTS = 0.3
+_PERCENT = re.compile(r"(?i)%|per ?cent|por ?cient|porcent")
 
 
 @dataclass(slots=True)
@@ -556,7 +565,9 @@ def _judge(pairs: list[Pair], before: Form, after: Form) -> list[Pair]:
         if texts and texts.part < _OTHER_TEXTS:
             doubt = Doubt.OTHER_TEXTS
         elif _join(pair.before.key) != _join(pair.after.key):
-            if not texts or texts.part < _SAME_TEXTS:
+            if _has_another_title(pair, before, after):
+                pass  # The name of the column is the same one.
+            elif not texts or texts.part < _SAME_TEXTS:
                 doubt = Doubt.OTHER_NAME
             elif not _is_short_form(pair.before, pair.after):
                 doubt = Doubt.OTHER_WORDS
@@ -595,6 +606,29 @@ def _is_short_word(short: str, long: str) -> bool:
     """Tell whether the letters of a word are in the other one, in the same order."""
     letters = iter(long)
     return short[0] == long[0] and all(letter in letters for letter in short)
+
+
+def _has_another_title(pair: Pair, before: Form, after: Form) -> bool:
+    """Tell whether a title of a group is new or is gone, and the name is the same.
+
+    "Poverty Percent" and "All Ages › Poverty Percent" are the same column if no other
+    one has that name. A title that says a unit can change what the figures are.
+    """
+    short, long = sorted(
+        (tuple(map(simplify_exactly, c.names)) for c in (pair.before, pair.after)),
+        key=len,
+    )
+    title = len(long) - len(short)
+    if not short or not title or long[title:] != short:
+        return False
+    if not re.search(r"[^\W\d_]{3}", short[-1]):
+        return False
+    for form in (before, after):
+        names = [simplify_exactly(c.names[-1]) for c in form.columns if c.names]
+        if names.count(short[-1]) != 1:
+            return False
+    names = max(pair.before.names, pair.after.names, key=len)[:title]
+    return not any(find_scale(name) or _PERCENT.search(name) for name in names)
 
 
 def _write(column: Column) -> str:

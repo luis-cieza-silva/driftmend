@@ -1,4 +1,4 @@
-"""The `xltidy` command."""
+"""The `drm` command, also called `driftmend`."""
 
 import json
 from pathlib import Path
@@ -6,16 +6,16 @@ from typing import Annotated
 
 import typer
 
-from xltidy.book import ReadError
-from xltidy.check import TIMEOUT, Verdict, check_script
-from xltidy.check_view import as_data as check_as_data
-from xltidy.check_view import render as render_check
-from xltidy.check_view import tell as tell_check
-from xltidy.compare import EXTENSIONS, compare_files, find_files
-from xltidy.compare_view import as_data, tell
-from xltidy.compare_view import render as render_comparison
-from xltidy.human import Screen
-from xltidy.inspection import (
+from driftmend.book import ReadError
+from driftmend.check import TIMEOUT, Verdict, check_script
+from driftmend.check_view import as_data as check_as_data
+from driftmend.check_view import render as render_check
+from driftmend.check_view import tell as tell_check
+from driftmend.compare import EXTENSIONS, compare_files, find_files
+from driftmend.compare_view import as_data, tell
+from driftmend.compare_view import render as render_comparison
+from driftmend.human import Screen
+from driftmend.inspection import (
     DEFAULT_CELL_LIMIT,
     RequestError,
     list_sheets,
@@ -24,15 +24,17 @@ from xltidy.inspection import (
     show_differences,
     summarize,
 )
-from xltidy.outcome import Outcome, Run
-from xltidy.read import read_book
-from xltidy.run import StateError, run_script
-from xltidy.run import accept as accept_table
-from xltidy.run_view import as_data as run_as_data
-from xltidy.run_view import render as render_run
-from xltidy.run_view import tell as tell_run
-from xltidy.run_view import tell_history
-from xltidy.state import State
+from driftmend.outcome import Outcome, Run
+from driftmend.read import read_book
+from driftmend.run import StateError, run_script
+from driftmend.run import accept as accept_table
+from driftmend.run import confirm as confirm_repair
+from driftmend.run import undo as undo_repair
+from driftmend.run_view import as_data as run_as_data
+from driftmend.run_view import render as render_run
+from driftmend.run_view import tell as tell_run
+from driftmend.run_view import tell_history
+from driftmend.state import State
 
 app = typer.Typer(no_args_is_help=True)
 
@@ -62,7 +64,7 @@ _StateFolder = Annotated[
     typer.Option(
         "--state",
         file_okay=False,
-        help="The folder where run keeps its files. Without it, .xltidy next to the "
+        help="The folder where run keeps its files. Without it, .driftmend next to the "
         "script.",
     ),
 ]
@@ -74,17 +76,17 @@ _AsJson = Annotated[
 @app.callback(
     epilog="""How to use it:
 
-  1. See what a file has:              xltidy inspect report.xlsx
-  2. See what changed between files:   xltidy compare 2023.xlsx 2024.xlsx
+  1. See what a file has:              drm inspect report.xlsx
+  2. See what changed between files:   drm compare 2023.xlsx 2024.xlsx
   3. See if it affects your script:
 
-     xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+     drm check transform.py --before 2023.xlsx --after 2024.xlsx
 
   4. Get the table, only if it can be trusted:
 
-     xltidy run transform.py 2024.xlsx --out table.csv
+     drm run transform.py 2024.xlsx --out table.csv
 
-To see the options of a command: xltidy compare --help"""
+To see the options of a command: drm compare --help"""
 )
 def main() -> None:
     """Find what changed in the Excel files that your scripts read."""
@@ -93,9 +95,9 @@ def main() -> None:
 @app.command(
     epilog="""Examples:
 
-  xltidy inspect report.xlsx
-  xltidy inspect report.xlsx --list-sheets
-  xltidy inspect report.xlsx --sheet "Table 1" --range A1:F40"""
+  drm inspect report.xlsx
+  drm inspect report.xlsx --list-sheets
+  drm inspect report.xlsx --sheet "Table 1" --range A1:F40"""
 )
 def inspect(
     file: _File,
@@ -202,9 +204,9 @@ def inspect(
 @app.command(
     epilog="""Examples:
 
-  xltidy compare reports/
-  xltidy compare 2023.xlsx 2024.xlsx
-  xltidy compare reports/ --ai
+  drm compare reports/
+  drm compare 2023.xlsx 2024.xlsx
+  drm compare reports/ --ai
 
 The exit code is 0 if all have the same form, 1 if something changed, and 2 if a file
 could not be compared."""
@@ -255,7 +257,7 @@ def compare(
 @app.command(
     epilog="""Examples:
 
-  xltidy check transform.py --before 2023.xlsx --after 2024.xlsx
+  drm check transform.py --before 2023.xlsx --after 2024.xlsx
 
 The script needs a function transform(path) that reads one Excel file with pandas and
 returns a DataFrame. It has to do nothing else, because it runs many times. It runs in
@@ -302,12 +304,12 @@ def check(
 @app.command(
     epilog="""Examples:
 
-  xltidy run transform.py 2024.xlsx --out table.csv
-  xltidy run transform.py 2024.xlsx --out table.csv --earlier reports/
+  drm run transform.py 2024.xlsx --out table.csv
+  drm run transform.py 2024.xlsx --out table.csv --earlier reports/
 
 In a cron, load the table only if it was delivered:
 
-  xltidy run transform.py new.xlsx --out table.csv && python load.py
+  drm run transform.py new.xlsx --out table.csv && python load.py
 
 The exit code is 0 if the table was delivered, 1 if it stopped because the table would
 be wrong, and 2 if it is not sure. The script needs the same as for check."""
@@ -323,6 +325,15 @@ def run(
             metavar=_FLAG,
             help="Deliver the table also if it is not sure. If it is sure that it is "
             "wrong, it always stops.",
+        ),
+    ] = False,
+    fix: Annotated[
+        bool,
+        typer.Option(
+            "--fix",
+            metavar=_FLAG,
+            help="Repair the script if all that changed is clear. The repair is tested "
+            "with a file of each form of before. Use undo to go back.",
         ),
     ] = False,
     earlier: Annotated[
@@ -343,7 +354,8 @@ def run(
 ) -> None:
     """Deliver the table of a script, or stop if the file changed and it would be wrong.
 
-    If it stops, the table of before stays as it was. It never changes the script.
+    If it stops, the table of before stays as it was. It changes the script only with
+    --fix.
     """
     try:
         if for_ai and as_json:
@@ -353,6 +365,7 @@ def run(
             file,
             out,
             accept_doubts=accept_doubts,
+            fix=fix,
             earlier=earlier,
             root=state,
             timeout=timeout,
@@ -369,7 +382,7 @@ def run(
 @app.command(
     epilog="""Examples:
 
-  xltidy accept transform.py"""
+  drm accept transform.py"""
 )
 def accept(
     script: _Script,
@@ -394,7 +407,60 @@ def accept(
 @app.command(
     epilog="""Examples:
 
-  xltidy history transform.py"""
+  drm confirm transform.py"""
+)
+def confirm(
+    script: _Script,
+    state: _StateFolder = None,
+    timeout: Annotated[
+        int, typer.Option(min=1, help="Most seconds to wait for the script.")
+    ] = TIMEOUT,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Repair the script if the columns that run asked about are the same data.
+
+    Read them first: if they are not, the table would be wrong. The repair is tested as
+    with run --fix. Use undo to go back.
+    """
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = confirm_repair(script, root=state, timeout=timeout)
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    _show_run(result, for_ai, as_json)
+    if result.outcome is Outcome.STOPPED:
+        raise typer.Exit(code=1)
+
+
+@app.command(
+    epilog="""Examples:
+
+  drm undo transform.py"""
+)
+def undo(
+    script: _Script,
+    state: _StateFolder = None,
+    for_ai: _ForAI = False,
+    as_json: _AsJson = False,
+) -> None:
+    """Put back the script that was there before the last repair."""
+    try:
+        if for_ai and as_json:
+            raise StateError("Use --ai or --json, not both.")
+        result = undo_repair(script, root=state)
+    except StateError as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise typer.Exit(code=1) from error
+    _show_run(result, for_ai, as_json)
+
+
+@app.command(
+    epilog="""Examples:
+
+  drm history transform.py"""
 )
 def history(
     script: _Script, state: _StateFolder = None, as_json: _AsJson = False
@@ -410,8 +476,8 @@ def history(
 @app.command(
     epilog="""Examples:
 
-  xltidy show transform.py
-  xltidy show transform.py 12"""
+  drm show transform.py
+  drm show transform.py 12"""
 )
 def show(
     script: _Script,

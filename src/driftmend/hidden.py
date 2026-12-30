@@ -9,8 +9,8 @@ from dataclasses import dataclass
 
 from openpyxl.utils import get_column_letter
 
-from xltidy._conversions import is_blank
-from xltidy.book import CellType, Sheet, Visibility
+from driftmend._conversions import is_blank
+from driftmend.book import CellType, Sheet, Visibility
 
 Position = tuple[int, int]
 

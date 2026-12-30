@@ -8,12 +8,12 @@ import xlsxwriter
 from rich.console import Console
 from typer.testing import CliRunner
 
-from xltidy._shared import HIDDEN_WARNING
-from xltidy.book import Book, BookWarning, Cell, CellType, Visibility
-from xltidy.cli import app
-from xltidy.detect import FileType
-from xltidy.human import Screen
-from xltidy.inspection import (
+from driftmend._shared import HIDDEN_WARNING
+from driftmend.book import Book, BookWarning, Cell, CellType, Visibility
+from driftmend.cli import app
+from driftmend.detect import FileType
+from driftmend.human import Screen
+from driftmend.inspection import (
     list_sheets,
     render,
     show_cells,
@@ -165,7 +165,7 @@ def test_the_summary_shows_each_sheet_in_one_line():
     assert "2010      10  A1:C4" in " ".join(text.split("  1  ")[1].split("\n")[:1])
     assert "… 10 more. Use --list-sheets to see all." in text
     assert "First rows of 2010" in text
-    assert "xltidy inspect 'my report.xlsx' --sheet 2010" in text
+    assert "drm inspect 'my report.xlsx' --sheet 2010" in text
     assert len(text.splitlines()) < 70
 
 

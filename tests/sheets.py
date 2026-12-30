@@ -1,6 +1,6 @@
 """Sheets written here, without a file."""
 
-from xltidy.book import Cell, CellType, Sheet
+from driftmend.book import Cell, CellType, Sheet
 
 
 def make_sheet(rows, name="Data", **options):

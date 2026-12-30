@@ -1,6 +1,6 @@
 import pytest
 
-from xltidy._units import find_scale, find_unit_scale
+from driftmend._units import find_scale, find_unit_scale
 
 
 @pytest.mark.parametrize(

@@ -5,7 +5,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from functools import cache
 
-from xltidy.book import BookWarning, Cell, CellType, Range, Sheet
+from driftmend.book import BookWarning, Cell, CellType, Range, Sheet
 
 # In points. The smallest readable text needs about 5.
 _MIN_READABLE_HEIGHT = 5

@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from xltidy._process import exchange
+from driftmend._process import exchange
 
 # What Python needs to start and to find the temporary folder.
 _ENVIRONMENT = ("SYSTEMROOT", "TMPDIR", "TEMP", "TMP")

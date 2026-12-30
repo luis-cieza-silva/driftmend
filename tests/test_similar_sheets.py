@@ -4,9 +4,9 @@ from time import perf_counter
 
 import pytest
 
-from xltidy._shared import is_invisible
-from xltidy.book import Cell, CellType, Range, Sheet, Visibility
-from xltidy.similar_sheets import (
+from driftmend._shared import is_invisible
+from driftmend.book import Cell, CellType, Range, Sheet, Visibility
+from driftmend.similar_sheets import (
     Kind,
     compare_sheets,
     find_similar,

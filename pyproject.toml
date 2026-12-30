@@ -1,7 +1,7 @@
 [project]
-name = "xltidy"
+name = "driftmend"
 version = "0.1.0"
-description = "Finds what changed in the Excel files that your scripts read"
+description = "Finds what changed in the Excel files that your scripts read, and repairs the scripts"
 keywords = ["excel", "xlsx", "xls", "pandas", "data quality", "schema drift"]
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,11 +25,12 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/luis-cieza-silva/xltidy"
-Changelog = "https://github.com/luis-cieza-silva/xltidy/blob/main/CHANGELOG.md"
+Repository = "https://github.com/luis-cieza-silva/driftmend"
+Changelog = "https://github.com/luis-cieza-silva/driftmend/blob/main/CHANGELOG.md"
 
 [project.scripts]
-xltidy = "xltidy.cli:app"
+drm = "driftmend.cli:app"
+driftmend = "driftmend.cli:app"
 
 [dependency-groups]
 dev = [
