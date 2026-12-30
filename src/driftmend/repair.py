@@ -16,7 +16,7 @@ from pathlib import Path
 
 from driftmend._dates import hide_years
 from driftmend.compare import FileChange, SheetChange
-from driftmend.form import Column, Form, simplify
+from driftmend.form import Column, Form, simplify, simplify_exactly
 from driftmend.read import read_book
 from driftmend.usage import Usage, read_usage
 
@@ -238,11 +238,14 @@ class _Layout:
                 raise NotRepairable("The names do not tell the new form from the old.")
             # Only the sheet has another name, or its names have another year.
             columns = list(range(len(columns)))
+        name_rows = self._find_name_rows(more)
         return {
             "old_sheet": self._before.sheet,
             "sheet": self._after.sheet,
             "old_names_at": old_names,
             "names_at": new_names,
+            "name_rows": name_rows,
+            "names": self._find_written(name_rows),
             "renamed": renamed,
             "columns": columns,
             "more_rows": more,
@@ -306,10 +309,55 @@ class _Layout:
                 if (
                     before != after
                     and _WORD.search(before)
-                    and (is_other or index in self._used)
+                    and (is_other or index in self._used and self._is_written(before))
                 ):
                     renamed.append((place - 1, after, before))
         return renamed
+
+    def _find_name_rows(self, more: int) -> list[int]:
+        """Return the lines of the header that only have names, from 0.
+
+        A first row of data with few figures can be taken as a line of the header, and
+        nothing can be written over it.
+        """
+        first, last = self._before.header
+        return [
+            row - 1
+            for row in range(first, last + 1)
+            if not any(
+                _find_kind(cells, line, column) == "figure"
+                for index in self._used
+                for cells, line, column in (
+                    (self._old_cells, row, index),
+                    (self._new_cells, row + more, self._places[index]),
+                )
+            )
+        ]
+
+    def _is_written(self, name: str) -> bool:
+        """Tell whether the script has a name, alone or as a part of a longer one."""
+        key = simplify_exactly(name)
+        return any(key in simplify_exactly(text) for text in self._usage.texts)
+
+    def _find_written(self, name_rows: list[int]) -> list[tuple[int, int, str]]:
+        """Return all the names of the header as they were before.
+
+        A name can be made with the title of a group, which is in another column. So
+        all of them are needed, and not only the ones over the columns in use.
+        If only the year is another one, the script gets the new one, because it can
+        be reading it. It gets the old one only if it looks for that same name.
+        """
+        years = {}
+        for index, place in self._places.items():
+            for before, after in _pair_names(self._old[index], self._new[place]):
+                is_year = before != after and hide_years(before) == hide_years(after)
+                if is_year and not self._is_written(before):
+                    years[before] = after
+        return [
+            (row - 1, column - 1, years.get(name, name))
+            for (row, column), name in sorted(self._old_cells.items())
+            if row - 1 in name_rows and isinstance(name, str) and name.strip()
+        ]
 
     def _order_columns(self) -> list[int | None]:
         """Return the new place of each old one. None if its column is gone."""
