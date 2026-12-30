@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from driftmend.check import Check, Guess, ScriptError
+from driftmend.check import Check, Finding, Guess, Kind, ScriptError, Verdict
 
 
 class Outcome(StrEnum):
@@ -84,3 +84,38 @@ class Run:
     @property
     def is_delivered(self) -> bool:
         return self.outcome is not Outcome.STOPPED
+
+
+def read_record(record: dict) -> Run | None:
+    """Return the run of a record. None if another version wrote it in another way."""
+    try:
+        data = {key: value for key, value in record.items() if key != "text"}
+        if check := data.get("check"):
+            findings = [
+                Finding(**{**f, "kind": Kind(f["kind"]), "lines": tuple(f["lines"])})
+                for f in check["findings"]
+            ]
+            data["check"] = Check(
+                **{
+                    **check,
+                    "verdict": Verdict(check["verdict"]),
+                    "findings": findings,
+                    "error": _read_error(check["error"]),
+                }
+            )
+        data["broken"] = [
+            BrokenExample(**{**b, "error": _read_error(b["error"])})
+            for b in data["broken"]
+        ]
+        if last := data.get("last_delivery"):
+            data["last_delivery"] = LastDelivery(**last)
+        data["left_out"] = [tuple(item) for item in data["left_out"]]
+        data["left_out_index"] = tuple(data["left_out_index"])
+        data["guesses"] = [Guess(**guess) for guess in data["guesses"]]
+        return Run(**{**data, "outcome": Outcome(data["outcome"])})
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _read_error(data: dict | None) -> ScriptError | None:
+    return ScriptError(**data) if data else None
