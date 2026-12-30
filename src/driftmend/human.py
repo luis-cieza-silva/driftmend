@@ -156,16 +156,14 @@ class Screen:
             self._print()
 
     def _show_groups(self, groups: Sequence[SheetGroup]) -> None:
-        has_similar = any(len(group.sheets) > 1 for group in groups)
-        end = ", together if they have the same layout" if has_similar else ""
-        self._title(f"Sheets in this file{end}")
+        self._title("Sheets in this file")
         grid = Grid.grid(padding=(0, 2, 0, 0))
         grid.add_column(max_width=self._console.width // 2, overflow="fold")
         grid.add_column()
         for group in groups[:_MAX_GROUPS]:
             sheet = group.sheets[0]
             count = len(group.sheets)
-            note = _count(count, "sheet") if count > 1 else ""
+            note = f"{count:,} sheets with the same layout" if count > 1 else ""
             if sheet.is_chart:
                 note = "chart"
             elif not sheet.cells:

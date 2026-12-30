@@ -145,8 +145,8 @@ def test_the_summary_says_what_each_part_is():
     text = draw_summary(book, path="my report.xlsx")
 
     assert "report.xlsx: 50 sheets\nNothing to review\n  It does not check if" in text
-    assert "Sheets in this file, together if they have the same layout\n" in text
-    assert "  2010 to 2059  50 sheets\n" in text
+    assert "Sheets in this file\n" in text
+    assert "  2010 to 2059  50 sheets with the same layout\n" in text
     assert 'Example of the data: first rows of sheet "2010"\n' in text
     assert "1,258,549,981.34" in text
     assert "drm inspect 'my report.xlsx' --sheet 2010" in text
