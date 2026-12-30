@@ -61,8 +61,9 @@ drm run transformar.py febrero.xlsx --out tabla.csv
 driftmend se detiene, y `tabla.csv` sigue teniendo las ventas de enero. Entre otras cosas, dice:
 
 ```
-Line 7: "Producto" is now "Productos" (8 of 8 texts are the same).
-  Clear: there is one way to repair it.
+1.  "Producto" is now "Productos" (8 of 8 texts are the same)
+    Where           line 7 of transformar.py
+    Why it matters  The script looks for the name of before.
 ```
 
 Es decir: la línea 7 de tu script usa `Producto`, y esa columna ahora se llama `Productos`. Lo sabe porque los nombres son casi iguales y los ocho productos son los mismos.
@@ -107,7 +108,7 @@ Si se detiene, mira qué dice:
 
 | Qué dice | Qué hacer |
 |---|---|
-| El cambio es claro («What changed is clear») | Agrega `--fix` al mismo comando: repara el script |
+| Que uses `--fix` («To repair the script: use the same command with --fix») | Hazlo: el cambio es claro, y driftmend repara el script |
 | ¿Es el mismo dato? («Is it the same data?») | Lee los nombres. Si lo es, `drm confirm transformar.py` repara el script |
 | La tabla está bien, después de que la revisaste | `drm accept transformar.py` la entrega |
 | Cualquier otra cosa | Corrige el script a mano y usa `run` otra vez |

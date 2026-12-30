@@ -16,16 +16,15 @@ from rich.table import Table as Grid
 from rich.text import Text
 
 from driftmend.book import Book, BookWarning, CellType, CellValue, Visibility
-from driftmend.compare_view import Line
 from driftmend.fillers import is_all_nines
 from driftmend.inspect_view import (
-    Note,
     SheetGroup,
     find_notes,
     group_sheets,
     pick_example,
 )
 from driftmend.inspection import describe_cell
+from driftmend.notes import Note, Page
 
 _MAX_GROUPS = 12
 _LABEL_WIDTH = 14
@@ -42,14 +41,28 @@ class Screen:
         self._console = console or Console(highlight=False)
         self._shortened_numbers = False
 
-    # compare
+    # compare, check and run
 
-    def show_lines(self, lines: Sequence[Line]) -> None:
+    def show_page(self, page: Page) -> None:
         self._print()
-        for line in lines:
-            text = self._text(line.text, line.style)
-            self._console.print(Padding(text, (0, 0, 0, 2 * line.level)))
+        self._title(_one_line(page.answer), style=page.style)
+        for text in page.lines:
+            self._show_line(text)
+        for part in page.parts:
+            self._print()
+            if part.title:
+                self._title(_one_line(part.title), style=part.style)
+            style = "" if part.title else part.style.replace("bold", "")
+            for text in part.lines:
+                self._show_line(text, style)
+            if part.notes:
+                self._print()
+                self._show_items(part.notes, has_end=False)
         self._print()
+
+    def _show_line(self, text: str, style: str = "") -> None:
+        line = self._text(_one_line(text), style)
+        self._console.print(Padding(line, (0, 0, 0, 2), expand=False))
 
     # inspect
 
@@ -129,12 +142,19 @@ class Screen:
             return
         self._title(f"{_count(len(notes), 'thing')} to review", style="bold yellow")
         self._print()
+        self._show_items(notes)
+
+    def _show_items(self, notes: Sequence[Note], has_end: bool = True) -> None:
         width = len(str(len(notes))) + 1
         for number, note in enumerate(notes, start=1):
             lines = [("", note.title, "bold" if not note.is_minor else "")]
             lines += [
                 (label, text, "")
                 for label, text in (
+                    *(
+                        ("" if n else "Which", text)
+                        for n, text in enumerate(note.which)
+                    ),
                     ("Example", note.example),
                     ("Where", note.where),
                     ("Why it matters", note.why),
@@ -142,18 +162,19 @@ class Screen:
                 )
                 if text
             ]
-            for label, text, style in lines:
-                mark = "" if label else f"{number}."
+            for index, (label, text, style) in enumerate(lines):
+                mark = f"{number}." if index == 0 else ""
                 grid = Grid.grid(padding=(0, 2, 0, 0))
                 grid.add_column(width=width + 2, justify="right")
-                if label:
+                if index:
                     grid.add_column(width=_LABEL_WIDTH)
                 grid.add_column(overflow="fold")
                 cells = [self._text(mark, "yellow")]
-                cells += [self._text(label, "dim")] if label else []
+                cells += [self._text(label, "dim")] if index else []
                 grid.add_row(*cells, self._text(_one_line(text), style))
                 self._console.print(grid)
-            self._print()
+            if has_end or number < len(notes):
+                self._print()
 
     def _show_groups(self, groups: Sequence[SheetGroup]) -> None:
         self._title("Sheets in this file")

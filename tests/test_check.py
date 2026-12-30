@@ -642,7 +642,7 @@ def test_the_command(check, tmp_path):
     assert "it stops" in broken.output and "Lines 7 and 8" in broken.output
     assert same.exit_code == 0
     assert json.loads(same.output)["verdict"] == "not affected"
-    assert "Clear: there is one way to repair it." in people.output
+    assert "lines 7 and 8 of transform.py" in people.output
 
 
 def test_the_time_has_a_limit(tmp_path):

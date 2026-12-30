@@ -695,8 +695,8 @@ def test_people_and_agents_get_the_same_facts(tmp_path):
     people = " ".join(run(tmp_path).stdout.split())
     agents = " ".join(run(tmp_path, "--ai").stdout.split())
 
-    assert people == agents
-    assert 'B:C "Pacific": Local, Foreign' in people
+    for text in ('B:C "Pacific": Local, Foreign', "2 different forms"):
+        assert text in people and text in agents
 
 
 def test_json_has_every_column(tmp_path):

@@ -1,4 +1,4 @@
-"""Tell if a change affects a script, for people, for an AI agent and as JSON."""
+"""Tell if a change affects a script, for an AI agent and as JSON."""
 
 from dataclasses import asdict
 

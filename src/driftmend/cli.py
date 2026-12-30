@@ -10,10 +10,11 @@ from driftmend.book import ReadError
 from driftmend.check import TIMEOUT, Verdict, check_script
 from driftmend.check_view import as_data as check_as_data
 from driftmend.check_view import render as render_check
-from driftmend.check_view import tell as tell_check
 from driftmend.compare import EXTENSIONS, compare_files, find_files
-from driftmend.compare_view import as_data, tell
+from driftmend.compare_view import as_data
 from driftmend.compare_view import render as render_comparison
+from driftmend.explain_change import explain_comparison
+from driftmend.explain_run import explain_check, explain_history, explain_run
 from driftmend.human import Screen
 from driftmend.inspection import (
     DEFAULT_CELL_LIMIT,
@@ -32,8 +33,6 @@ from driftmend.run import confirm as confirm_repair
 from driftmend.run import undo as undo_repair
 from driftmend.run_view import as_data as run_as_data
 from driftmend.run_view import render as render_run
-from driftmend.run_view import tell as tell_run
-from driftmend.run_view import tell_history
 from driftmend.state import State
 
 app = typer.Typer(no_args_is_help=True)
@@ -251,7 +250,7 @@ def compare(
     elif for_ai:
         typer.echo(render_comparison(comparison))
     else:
-        Screen().show_lines(tell(comparison))
+        Screen().show_page(explain_comparison(comparison))
     if comparison.problems:
         raise typer.Exit(code=2)
     if comparison.has_changes:
@@ -300,7 +299,7 @@ def check(
     elif for_ai:
         typer.echo(render_check(result))
     else:
-        Screen().show_lines(tell_check(result))
+        Screen().show_page(explain_check(result, script.name, after.name))
     if result.verdict is not Verdict.NOT_AFFECTED:
         raise typer.Exit(code=1 if result.verdict is Verdict.AFFECTED else 2)
 
@@ -474,7 +473,7 @@ def history(
     if as_json:
         typer.echo(json.dumps(records, ensure_ascii=False))
     else:
-        Screen().show_lines(tell_history(records))
+        Screen().show_page(explain_history(records))
 
 
 @app.command(
@@ -514,4 +513,4 @@ def _show_run(result: Run, for_ai: bool, as_json: bool) -> None:
     elif for_ai:
         typer.echo(render_run(result))
     else:
-        Screen().show_lines(tell_run(result))
+        Screen().show_page(explain_run(result))
