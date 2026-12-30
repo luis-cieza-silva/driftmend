@@ -7,6 +7,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `run` also asks if it is the same data when a column has a longer name and moved to another place, such as "Product" in A and "Product name" in B. Before, it only said that the column was gone (#184).
 - `check` and `run` say once that a column has another name when the script reads it by its place, and not four times. `drm confirm`, or `--fix` if the change is clear, keeps the name of before in the table (#191).
 - `show` prints the same clear view as `run`. The earlier text is in the new `show --ai` (#188).
+- **From Python:** `driftmend.run(clean, file="new.xlsx", out="table.csv")` works with any function, also in Jupyter. `result.ok`, `result.table` and `print(result)` say what happened. The new page of the guide says which format the code needs (#195).
+- The internal module `driftmend.run` is now `driftmend.delivery`. If you imported `run_script` from it, use `driftmend.run`.
 
 ## [0.1.1] - 2026-12-30
 

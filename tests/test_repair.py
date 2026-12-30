@@ -5,9 +5,9 @@ from typer.testing import CliRunner
 
 from driftmend.check import Kind
 from driftmend.cli import app
+from driftmend.delivery import StateError, confirm, run_script, undo
 from driftmend.outcome import Outcome
 from driftmend.repair import NotRepairable, _use_reader, name_forms_file
-from driftmend.run import StateError, confirm, run_script, undo
 from driftmend.run_view import render
 
 from .scripts import BY_NAME, BY_PLACE, make_rows, move_sales, write

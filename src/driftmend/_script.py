@@ -205,7 +205,7 @@ class _Script:
 
     def run(self, file: str):
         """Return the table that the script makes, as it is delivered."""
-        return _show_index(self.make_table(file))
+        return show_index(self.make_table(file))
 
     def describe(self, error: BaseException) -> dict:
         """Return what happened, and the last line of the script that was running."""
@@ -230,7 +230,7 @@ def _has_row_numbers(table) -> bool:
     return index.nlevels == 1 and index.name is None and index.dtype.kind in "iu"
 
 
-def _show_index(table):
+def show_index(table):
     """Return the table with its index as columns, only if it says something."""
     if _has_row_numbers(table):
         return table
@@ -242,7 +242,7 @@ def _save_table(table, path: str) -> list[int]:
 
     Return the first values of the index that was left out, if it is not 0, 1, 2...
     """
-    _show_index(table).to_csv(path, index=False, lineterminator="\n")
+    show_index(table).to_csv(path, index=False, lineterminator="\n")
     index = table.index
     is_plain = list(index) == list(range(len(index)))
     return (
@@ -321,7 +321,7 @@ def _examine(
         "rows": len(table),
         "is_repeatable": not _find_differences(table, script.run(file)),
         # The same as without this program between pandas and the file.
-        "is_plain": plain is None or not _find_differences(_show_index(plain), table),
+        "is_plain": plain is None or not _find_differences(show_index(plain), table),
         "sheets": {},
     }
     if not answer["is_repeatable"]:

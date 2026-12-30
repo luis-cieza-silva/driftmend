@@ -13,6 +13,10 @@ from driftmend.check_view import render as render_check
 from driftmend.compare import EXTENSIONS, compare_files, find_files
 from driftmend.compare_view import as_data
 from driftmend.compare_view import render as render_comparison
+from driftmend.delivery import StateError, run_script
+from driftmend.delivery import accept as accept_table
+from driftmend.delivery import confirm as confirm_repair
+from driftmend.delivery import undo as undo_repair
 from driftmend.explain_change import explain_comparison
 from driftmend.explain_run import explain_check, explain_history, explain_run
 from driftmend.human import Screen
@@ -27,10 +31,6 @@ from driftmend.inspection import (
 )
 from driftmend.outcome import Outcome, Run, read_record
 from driftmend.read import read_book
-from driftmend.run import StateError, run_script
-from driftmend.run import accept as accept_table
-from driftmend.run import confirm as confirm_repair
-from driftmend.run import undo as undo_repair
 from driftmend.run_view import as_data as run_as_data
 from driftmend.run_view import render as render_run
 from driftmend.state import State
