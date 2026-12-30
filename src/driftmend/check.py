@@ -9,7 +9,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 from enum import StrEnum
 from pathlib import Path
@@ -104,6 +104,20 @@ class Check:
 
 
 @dataclass(frozen=True, slots=True)
+class Guess:
+    """Two columns that seem to be the same one. Only a person can say it."""
+
+    sheet: str
+    before: str
+    before_letter: str
+    after: str
+    after_letter: str
+    # Where the name of before is now, if it is over another column: "Sales of 2022"
+    # when the guess is "Sales of 2023". Maybe that is the one that the script needs.
+    same_name_letter: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class Made:
     """The table that the script makes of a file, as CSV, or why it did not."""
 
@@ -122,6 +136,8 @@ class Review:
     # What changed, and what the script uses of each sheet of the file before.
     change: FileChange | None = None
     used: dict = field(default_factory=dict)
+    # If all of them are right, what changed is clear. Empty if that is not enough.
+    guesses: list[Guess] = field(default_factory=list)
 
 
 def check_script(
@@ -140,18 +156,20 @@ def review_script(
     after: Path,
     examples: Sequence[Path] = (),
     *,
+    confirmed: Sequence[Guess] = (),
     folder: Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Review:
     """Do the same, and return also the tables of the new file and of the examples.
 
+    There is no doubt about the columns that a person confirmed.
     If the script is a copy, `folder` is where the real one is, with what it imports.
     """
     try:
         usage = read_usage(script.read_bytes())
     except (SyntaxError, ValueError) as error:
         return Review(_stop(f"The script is not valid Python: {error}"))
-    change = compare_pair(before, after)
+    change = settle(compare_pair(before, after), confirmed)
     for file in (change.before, change.after):
         if file.problem:
             problem = f"{file.name} could not be compared. {file.problem}"
@@ -162,7 +180,57 @@ def review_script(
         return Review(_stop(str(error)))
     made = [_read_made(name, answer, tables) for name in _name_tables(examples)]
     used = answer.get("before", {}).get("sheets", {})
-    return Review(judge(change, usage, answer), made[0], made[1:], change, used)
+    check = judge(change, usage, answer)
+    guesses = []
+    if check.verdict is Verdict.AFFECTED and not check.is_clear:
+        guesses = _find_guesses(change, used)
+        if not judge(settle(change, guesses), usage, answer).is_clear:
+            guesses = []
+    return Review(check, made[0], made[1:], change, used, guesses)
+
+
+def _find_guesses(change: FileChange, used: dict) -> list[Guess]:
+    """Return the doubtful pairs of the columns that the script uses."""
+    return [
+        _make_guess(sheet, pair)
+        for sheet in change.sheets
+        for pair in sheet.pairs
+        if not pair.is_sure
+        and str(pair.before.index)
+        in (used.get(sheet.before.sheet) or {}).get("columns", {})
+    ]
+
+
+def _make_guess(sheet: SheetChange, pair: Pair) -> Guess:
+    before, after = pair.before, pair.after
+    same = [c for c in sheet.after.columns if c.exact_key == before.exact_key]
+    return Guess(
+        sheet.before.sheet,
+        before.name,
+        before.letter,
+        after.name,
+        after.letter,
+        same[0].letter if len(same) == 1 and same[0] is not after else "",
+    )
+
+
+def settle(change: FileChange, confirmed: Sequence[Guess]) -> FileChange:
+    """Take away the doubt of the pairs that are confirmed."""
+    if not confirmed:
+        return change
+    sheets = [
+        replace(
+            sheet,
+            pairs=[
+                replace(pair, doubt=None)
+                if _make_guess(sheet, pair) in confirmed
+                else pair
+                for pair in sheet.pairs
+            ],
+        )
+        for sheet in change.sheets
+    ]
+    return replace(change, sheets=sheets)
 
 
 def _name_tables(examples: Sequence[Path]) -> list[str]:

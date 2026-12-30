@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-from driftmend.check import Check, ScriptError
+from driftmend.check import Check, Guess, ScriptError
 
 
 class Outcome(StrEnum):
@@ -70,6 +70,8 @@ class Run:
     changed: list[str] = field(default_factory=list)
     # Why the script was not repaired, if that was asked for.
     repair_problem: str = ""
+    # What a person can confirm if the run stopped, or confirmed if it was repaired.
+    guesses: list[Guess] = field(default_factory=list)
     seconds: float = 0
     when: str = ""
     script_hash: str = ""

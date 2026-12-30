@@ -10,6 +10,7 @@ import io
 import math
 import tempfile
 import time
+from collections.abc import Sequence
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from itertools import zip_longest
@@ -17,11 +18,13 @@ from pathlib import Path
 
 from driftmend.check import (
     TIMEOUT,
+    Guess,
     Made,
     Review,
     ScriptError,
     Verdict,
     review_script,
+    settle,
 )
 from driftmend.compare import compare_files, compare_two, find_files, read_file
 from driftmend.outcome import BrokenExample, LastDelivery, Outcome, Run
@@ -132,6 +135,34 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
     return run
 
 
+def confirm(script: Path, *, root: Path | None = None, timeout: float = TIMEOUT) -> Run:
+    """Repair the script with what the last run was not sure of, and a person is."""
+    state = State(script, root)
+    pending = state.get_pending()
+    guesses = (
+        [Guess(**guess) for guess in pending.data.get("guesses", [])] if pending else []
+    )
+    if not guesses:
+        raise StateError("There is nothing to confirm.")
+    if pending.data["script_hash"] != _hash(script):
+        raise StateError("The script was edited after that run. Use run again.")
+    _find_out_problem(Path(pending.data["out"]))
+    start = time.monotonic()
+    run = Run(
+        state.start_run(),
+        Outcome.STOPPED,
+        pending.file.name,
+        pending.data["out"],
+        when=_now(),
+        script_hash=pending.data["script_hash"],
+        folder=str(state.folder),
+    )
+    _Runner(script, state, run.number, timeout).confirm(run, pending.file, guesses)
+    run.seconds = round(time.monotonic() - start, 1)
+    _save(state, run)
+    return run
+
+
 def undo(script: Path, *, root: Path | None = None) -> Run:
     """Put back the script that was there before the last repair."""
     state = State(script, root)
@@ -206,7 +237,9 @@ class _Runner:
             except NotRepairable as problem:
                 run.repair_problem = str(problem)
         if table is None or not (is_good or with_doubts):
+            run.guesses = self._find_guesses(run, file, forms, near, review)
             data = {
+                "guesses": [asdict(guess) for guess in run.guesses],
                 "script_hash": run.script_hash,
                 "out": run.out,
                 "form": near.number if near and is_same else None,
@@ -224,20 +257,50 @@ class _Runner:
         write_whole(Path(run.out), table)
         self._state.clear_pending()
 
-    def _repair(
+    def confirm(self, run: Run, file: Path, guesses: list[Guess]) -> None:
+        forms = self._state.list_forms()
+        near, _ = _find_nearest(forms, file)
+        review = self._review(near.last.file, file, forms, guesses)
+        run.check = review.check
+        run.compared_with = near.last.file.name
+        run.broken, _ = _find_broken(forms, review.examples)
+        try:
+            self._repair(run, file, forms, near, review, guesses)
+            run.guesses = guesses
+        except NotRepairable as problem:
+            run.repair_problem = str(problem)
+
+    def _find_guesses(
         self,
         run: Run,
         file: Path,
         forms: list[KnownForm],
         near: KnownForm | None,
         review: Review,
-    ) -> None:
-        """Repair the script and deliver its table, only if the repair passes its test.
+    ) -> list[Guess]:
+        """Return what a person has to confirm so that the script can be repaired."""
+        if run.broken or near is None or review.check.verdict is not Verdict.AFFECTED:
+            return []
+        try:
+            near, review = self._find_base(file, forms, near, review)
+            if review.guesses:
+                # Do not ask for what cannot be repaired, whatever the answer is.
+                change = settle(review.change, review.guesses)
+                write_repair(self._script, near.last.file, file, change, review.used)
+        except NotRepairable:
+            return []
+        return review.guesses
 
-        The script is not changed until then: the test uses a copy.
-        """
-        script = self._script.resolve()
-        known = read_forms(script)
+    def _find_base(
+        self,
+        file: Path,
+        forms: list[KnownForm],
+        near: KnownForm | None,
+        review: Review,
+        confirmed: Sequence[Guess] = (),
+    ) -> tuple[KnownForm | None, Review]:
+        """Return the form that a repair starts from, and what changed since it."""
+        known = read_forms(self._script.resolve())
         if known and near:
             # A form that was added is read as another one, so it cannot be the base.
             plain = [f for f in forms if reads_as_it_is(f.last.file, known)]
@@ -245,13 +308,31 @@ class _Runner:
             if base is None:
                 raise NotRepairable("No file of the first form of the script is kept.")
             if base.number != near.number:
-                near, review = base, self._review(base.last.file, file, forms)
+                review = self._review(base.last.file, file, forms, confirmed)
+                return base, review
+        return near, review
+
+    def _repair(
+        self,
+        run: Run,
+        file: Path,
+        forms: list[KnownForm],
+        near: KnownForm | None,
+        review: Review,
+        confirmed: Sequence[Guess] = (),
+    ) -> None:
+        """Repair the script and deliver its table, only if the repair passes its test.
+
+        The script is not changed until then: the test uses a copy.
+        """
+        script = self._script.resolve()
+        near, review = self._find_base(file, forms, near, review, confirmed)
         if run.broken:
             raise NotRepairable("The script does not read a file of before.")
         if near is None or not review.check.is_clear:
             raise NotRepairable("What changed is not clear.")
         repair = write_repair(script, near.last.file, file, review.change, review.used)
-        table = self._test(repair, near.last.file, file, forms)
+        table = self._test(repair, near.last.file, file, forms, confirmed)
         if _hash(script) != run.script_hash:
             raise NotRepairable("The script was edited while it was being repaired.")
         self._write(repair, script, file, table)
@@ -265,7 +346,12 @@ class _Runner:
         self._state.clear_pending()
 
     def _test(
-        self, repair: Repair, before: Path, file: Path, forms: list[KnownForm]
+        self,
+        repair: Repair,
+        before: Path,
+        file: Path,
+        forms: list[KnownForm],
+        confirmed: Sequence[Guess],
     ) -> bytes:
         """Return the table of the new file. The repair is wrong if anything fails."""
         script = self._script.resolve()
@@ -278,6 +364,7 @@ class _Runner:
                 before,
                 file,
                 [form.example.file for form in forms],
+                confirmed=confirmed,
                 folder=script.parent,
                 timeout=self._timeout,
             )
@@ -347,10 +434,20 @@ class _Runner:
             else:
                 nearest[self._keep(path, table, None)] = path
 
-    def _review(self, before: Path, after: Path, forms: list[KnownForm]) -> Review:
-        examples = [form.example.file for form in forms]
+    def _review(
+        self,
+        before: Path,
+        after: Path,
+        forms: list[KnownForm],
+        confirmed: Sequence[Guess] = (),
+    ) -> Review:
         return review_script(
-            self._script, before, after, examples, timeout=self._timeout
+            self._script,
+            before,
+            after,
+            [form.example.file for form in forms],
+            confirmed=confirmed,
+            timeout=self._timeout,
         )
 
     def _keep(self, file: Path, table: bytes, form: KnownForm | None) -> int:

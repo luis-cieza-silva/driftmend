@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 from driftmend.cli import app
 from driftmend.outcome import Outcome
 from driftmend.repair import NotRepairable, _use_reader, name_forms_file
-from driftmend.run import StateError, run_script, undo
+from driftmend.run import StateError, confirm, run_script, undo
 from driftmend.run_view import render
 
 from .scripts import BY_NAME, BY_PLACE, make_rows, move_sales, write
@@ -367,3 +367,120 @@ def test_two_columns_with_the_same_name_keep_the_names_of_pandas(report):
 
     assert run.outcome is Outcome.REPAIRED, render(run)
     assert report.read_sales()[0] == "207"
+
+
+# What a person has to confirm
+
+OTHER_NAME = ["Department", "Total income", "Cost"]
+
+
+def stop_with_other_name(report, name="Total income", **options):
+    report.start(BY_NAME)
+    rows = make_rows(["Department", name, "Cost"], more=7)
+    return report.run(2023, rows, **options)
+
+
+@pytest.mark.parametrize("fix", [True, False])
+def test_it_asks_and_repairs_only_after_it_is_confirmed(report, fix):
+    run = stop_with_other_name(report, fix=fix)
+
+    assert run.outcome is Outcome.STOPPED
+    assert report.script.read_text() == BY_NAME
+    text = render(run)
+    assert '"Sales" (column B)' in text
+    assert 'seems to be now "Total income" (column B)' in text
+    assert "driftmend confirm transform.py" in text
+
+    run = confirm(report.script)
+
+    assert run.outcome is Outcome.REPAIRED, render(run)
+    assert "Confirmed as the same data" in render(run)
+    assert report.read_sales()[0] == "27"
+    rows = make_rows(OTHER_NAME, more=9)
+    assert report.run(2024, rows).outcome is Outcome.DELIVERED
+    assert report.run(2022, make_rows()).outcome is Outcome.DELIVERED
+
+
+def test_what_was_confirmed_can_be_undone(report):
+    stop_with_other_name(report)
+    confirm(report.script)
+
+    undo(report.script)
+
+    assert report.script.read_text() == BY_NAME
+    assert not report.forms.exists()
+
+
+def test_it_cannot_be_confirmed_twice(report):
+    stop_with_other_name(report)
+    confirm(report.script)
+
+    with pytest.raises(StateError, match="nothing to confirm"):
+        confirm(report.script)
+
+
+def test_it_does_not_confirm_for_a_script_that_was_edited(report):
+    stop_with_other_name(report)
+    report.script.write_text(BY_NAME + "# edited")
+
+    with pytest.raises(StateError, match="was edited"):
+        confirm(report.script)
+
+
+def test_it_does_not_ask_if_the_answer_is_not_enough(report):
+    # The unit changes too, and a person did not say anything of it.
+    def make(unit, name, more=0):
+        rows = make_rows(["Department", name, "Cost"], more=more)
+        return [[f"Sales by department ({unit})"], [], *rows]
+
+    code = BY_NAME.replace('"Data")', '"Data", header=2)')
+    report.script.write_text(code)
+    report.run(2022, make("in thousands of dollars", "Sales"))
+
+    rows = make("in millions of dollars", "Total income", 7)
+    run = report.run(2023, rows)
+
+    assert run.outcome is Outcome.STOPPED
+    assert not run.guesses
+    with pytest.raises(StateError, match="nothing to confirm"):
+        confirm(report.script)
+
+
+def test_it_asks_again_after_another_repair(report):
+    stop_with_other_name(report)
+    confirm(report.script)
+
+    rows = make_rows(["Department", "Net revenue", "Cost"], more=9)
+    run = report.run(2024, rows, fix=True)
+    assert run.outcome is Outcome.STOPPED
+    assert [guess.after for guess in run.guesses] == ["Net revenue"]
+
+    assert confirm(report.script).outcome is Outcome.REPAIRED
+    assert report.read_sales()[0] == "29"
+    rows = make_rows(OTHER_NAME, more=8)
+    assert report.run(2025, rows).outcome is Outcome.DELIVERED
+
+
+def test_it_says_that_the_name_of_before_is_in_another_column(report):
+    # The columns are always the last two years, and the script reads by place.
+    report.script.write_text(BY_PLACE.replace("iloc[:, 1]", "iloc[:, 2]"))
+    report.run(2022, make_rows(["Department", "Sales 2021", "Sales 2022"]))
+    rows = make_rows(["Department", "Sales 2022", "Sales 2023"], more=7)
+    rows = [["Region", *rows[0]], *[["North", *row] for row in rows[1:]]]
+
+    run = report.run(2023, rows)
+
+    assert [guess.after for guess in run.guesses] == ["Sales 2023"]
+    assert "The name of before is now in column C." in render(run)
+
+
+def test_it_does_not_ask_for_what_it_cannot_repair(report):
+    # The figures of 2023 cannot be called 2022.
+    code = BY_NAME.replace('df[["Department", "Sales"]]', 'df[["Department", "2022"]]')
+    report.script.write_text(code)
+    report.run(2022, make_rows(["Department", "2022", "Cost"]))
+
+    run = report.run(2023, make_rows(["Region name", "2023", "Cost"], more=7))
+
+    assert run.outcome is Outcome.STOPPED
+    assert not run.guesses

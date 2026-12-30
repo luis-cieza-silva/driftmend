@@ -167,9 +167,20 @@ df = read_known(path, sheet_name="Sales")
 - **Keep both files together.** The script does not need driftmend to use them.
 - **It is tested before your script changes.** With a copy, the new file has to be read with the right columns, and the file that is kept of each form has to give the same table as before. If not, your script stays as it was and `run` stops.
 - **`driftmend undo transform.py`** puts back the script of before the last repair. If you edited it after that, it changes nothing and says where the one of before is.
-- **It does not guess.** If a column is gone, has another unit or may be another one, it stops and you decide.
+- **It does not guess.** If a column is gone or has another unit, it stops and you decide. If a column may be another one, it asks you.
 - **It only repairs scripts that use `pd.read_excel`**, with one sheet and one line of names, and without `usecols`, `index_col`, `names` or `skipfooter`.
 - **Review the first table after a repair.** The test does not see everything: it does not review the values, as `check` does not.
+
+If it is not sure that two columns are the same data, `run` stops and asks:
+
+```
+Is it the same data?
+  "Sales" (column B)
+    seems to be now "Total income" (column B)
+  If it is, use: driftmend confirm transform.py
+```
+
+**`driftmend confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.
 
 ## Inspect a file
 
@@ -309,9 +320,11 @@ Una reparación agrega la forma nueva y conserva las anteriores, así que el scr
 - **Los dos archivos deben ir juntos.** El script no necesita driftmend para usarlos.
 - **Se prueba antes de cambiar tu script.** Con una copia, el archivo nuevo debe leerse con las columnas correctas, y el archivo guardado de cada forma debe dar la misma tabla que antes. Si no, tu script queda como estaba y `run` se detiene.
 - **`driftmend undo transformar.py`** recupera el script anterior a la última reparación. Si lo editaste después, no cambia nada y dice dónde está el anterior.
-- **No adivina.** Si una columna ya no está, tiene otra unidad o podría ser otra, se detiene y tú decides.
+- **No adivina.** Si una columna ya no está o tiene otra unidad, se detiene y tú decides. Si podría ser otra, te pregunta.
 - **Solo repara scripts que usan `pd.read_excel`**, con una hoja y una línea de nombres, y sin `usecols`, `index_col`, `names` ni `skipfooter`.
 - **Revisa la primera tabla después de una reparación.** La prueba no lo ve todo: no revisa los valores, igual que `check`.
+
+Si no es seguro que dos columnas sean el mismo dato, `run` se detiene y pregunta, por ejemplo, si "Ventas" es ahora "Ingresos totales". **`driftmend confirm transformar.py`** repara el script con esa respuesta, lo prueba de la misma forma y entrega la tabla. Antes lee bien los nombres y los años: si no son el mismo dato, la tabla saldrá mal y la prueba no puede notarlo. Es otro comando para que un cron no confirme lo que nadie leyó. Si no son el mismo dato, corrige el script a mano.
 
 ### Inspeccionar un archivo
 

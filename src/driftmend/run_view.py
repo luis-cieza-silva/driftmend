@@ -51,6 +51,7 @@ def tell(run: Run) -> list[Line]:
             Line(f"The numbers of the rows are not in the table: {some}..."),
             Line("If they are data, such as years, end with .reset_index().", 1),
         ]
+    lines += _tell_guesses(run)
     if what := _tell_what_to_do(run):
         lines += [Line(""), *what]
     return lines
@@ -92,6 +93,37 @@ def _tell_earlier(run: Run) -> list[Line]:
     if run.left_out:
         lines += [Line(""), Line("Files of before that were not kept", style="bold")]
         lines += [Line(f"{name}: {why}", 1) for name, why in run.left_out]
+    return lines
+
+
+def _tell_guesses(run: Run) -> list[Line]:
+    if not run.guesses:
+        return []
+    is_done = run.outcome is Outcome.REPAIRED
+    is_one = len(run.guesses) == 1
+    title = "Confirmed as the same data" if is_done else "Is it the same data?"
+    lines = [Line(""), Line(title, style="bold")]
+    for guess in run.guesses:
+        lines += [
+            Line(f'"{guess.before}" (column {guess.before_letter})', 1),
+            Line(
+                f"{'is' if is_done else 'seems to be'} now "
+                f'"{guess.after}" (column {guess.after_letter})',
+                2,
+            ),
+        ]
+        if guess.same_name_letter and not is_done:
+            text = f"The name of before is now in column {guess.same_name_letter}."
+            lines.append(Line(text, 2, "yellow"))
+    if not is_done:
+        script = os.path.basename(run.folder)
+        lines.append(
+            Line(
+                f"If {'it is' if is_one else 'all of them are'}, use: "
+                f"driftmend confirm {script}",
+                1,
+            )
+        )
     return lines
 
 
