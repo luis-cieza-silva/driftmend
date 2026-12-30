@@ -61,8 +61,9 @@ drm run transform.py february.xlsx --out table.csv
 driftmend stops, and `table.csv` still has the sales of January. Among other things, it says:
 
 ```
-Line 7: "Product" is now "Products" (8 of 8 texts are the same).
-  Clear: there is one way to repair it.
+1.  "Product" is now "Products" (8 of 8 texts are the same)
+    Where           line 7 of transform.py
+    Why it matters  The script looks for the name of before.
 ```
 
 That is: line 7 of your script uses `Product`, and that column is now called `Products`. It knows it because the names are almost equal and the eight products are the same.
@@ -107,7 +108,7 @@ If it stops, look at what it says:
 
 | What it says | What to do |
 |---|---|
-| What changed is clear | Add `--fix` to the same command: it repairs the script |
+| To repair the script: use the same command with --fix | Do it: the change is clear, and driftmend repairs the script |
 | "Is it the same data?" | Read the names. If it is, `drm confirm transform.py` repairs the script |
 | The table is right, after you reviewed it | `drm accept transform.py` delivers it |
 | Anything else | Correct the script by hand, and use `run` again |

@@ -1,7 +1,6 @@
-"""Tell what a run did, for people, for an AI agent and as JSON."""
+"""Tell what a run did, for an AI agent and as JSON."""
 
 import os
-from collections.abc import Sequence
 from dataclasses import asdict
 
 from driftmend.check_view import tell_details
@@ -164,17 +163,6 @@ def _tell_what_to_do(run: Run) -> list[Line]:
             Line("If the table is right, use accept. The table is in:", 1),
             Line(f"{_shorten(run.folder)}/pending/table.csv", 2),
         ]
-    return lines
-
-
-def tell_history(records: Sequence[dict]) -> list[Line]:
-    if not records:
-        return [Line("There are no runs of this script.")]
-    lines = []
-    for record in records:
-        when = record.get("when", "")[:16].replace("T", " ")
-        parts = [record["outcome"], record.get("file", "")]
-        lines.append(Line(f"{record['number']}  {when}  {'  '.join(parts)}"))
     return lines
 
 

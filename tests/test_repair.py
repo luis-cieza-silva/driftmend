@@ -208,7 +208,7 @@ def test_the_commands(report):
     assert json.loads(fixed.output)["outcome"] == "repaired"
     assert json.loads(fixed.output)["changed"] == ["transform.py", "transform_forms.py"]
     assert undone.exit_code == 0
-    assert "Repair undone" in undone.output
+    assert "as it was before the repair" in undone.output
     assert again.exit_code == 1
 
 

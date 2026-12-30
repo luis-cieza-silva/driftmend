@@ -24,6 +24,7 @@ from driftmend.book import (
 )
 from driftmend.hidden import find_hidden
 from driftmend.inspection import describe_print_area, find_visible_rows
+from driftmend.notes import Note, count, join_words
 from driftmend.similar_sheets import find_similar
 
 _MAX_PLACES = 3
@@ -40,21 +41,6 @@ _MAX_ROWS_ABOVE = 10
 # With two numbers, a row is of data and not a title with a year or a page.
 _MIN_NUMBERS_IN_ROW = 2
 _YEARS = range(1900, 2101)
-
-
-@dataclass(frozen=True, slots=True)
-class Note:
-    """Something to review, for a person."""
-
-    title: str
-    example: str = ""
-    where: str = ""
-    why: str = ""
-    to_do: str = ""
-    # The first ones can give wrong data, and the minor ones are only worth a look.
-    is_minor: bool = False
-    # The sheets where it is.
-    sheets: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -318,7 +304,7 @@ def _explain_outside(sheets: Sequence[Sheet]) -> Note | None:
         return None
     if not going_on:
         places = {
-            name: [f"{_count_cells(a['cells_outside'])} from {a['first_outside']}"]
+            name: [f"{count(a['cells_outside'], 'cell')} from {a['first_outside']}"]
             for name, a in areas.items()
         }
         return Note(
@@ -378,11 +364,7 @@ def _say_where(places: dict[str, list[str]], sheets: Sequence[Sheet]) -> str:
 def _some(items: Sequence[str], limit: int = _MAX_PLACES) -> str:
     if more := max(0, len(items) - limit):
         return f"{', '.join(items[:limit])} and {more:,} more"
-    return " and ".join(filter(None, [", ".join(items[:-1]), *items[-1:]]))
-
-
-def _count_cells(count: int) -> str:
-    return "1 cell" if count == 1 else f"{count:,} cells"
+    return join_words(items)
 
 
 def _join_cells(coordinates: Iterable[str]) -> list[str]:

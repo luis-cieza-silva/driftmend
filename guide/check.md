@@ -3,7 +3,7 @@
 # Check if a change affects your script
 
 ```
-drm check transform.py --before 2023.xlsx --after 2024.xlsx
+drm check group.py --before january.xlsx --after february.xlsx
 ```
 
 `--before` is a file that the script reads well, and `--after` is the new one. The script needs a function `transform(path)` that reads one Excel file with pandas and returns a DataFrame:
@@ -14,20 +14,27 @@ import pandas as pd
 
 def transform(path):
     df = pd.read_excel(path, sheet_name="Sales")
-    df = df[["Department", "Amount"]]
-    return df.groupby("Department", as_index=False).sum()
+    df = df[["Product", "Total"]]
+    return df.groupby("Product", as_index=False).sum()
 ```
 
 ```
-The new file affects your script: it stops.
-  Line 6: KeyError: ['Department'] not in index
+group.py fails with february.xlsx
 
-What affects it
-  Lines 6 and 7: "Department" is now "Dept." (20 of 20 texts are the same).
-    Clear: there is one way to repair it.
+The error of the script in line 6
+  KeyError: ['Product'] not in index
 
-It changed, and does not affect it
-  "Amount" moved from C to D: the script looks for it by its name.
+1 thing to review
+
+  1.  "Product" is now "Products" (8 of 8 texts are the same)
+      Where           lines 6 and 7 of group.py
+      Why it matters  The script looks for the name of before.
+
+What changed and does not matter for the script
+  "Total" moved from C to D: the script looks for it by its name.
+
+What to do now
+  driftmend can repair the script: use drm run with --fix.
 ```
 
 It also finds the change that gives a wrong table without an error, such as a script that takes the third column when the third one is now another. To know it, `check` runs the script many times with one column changed in memory, and sees if the table changes. So:

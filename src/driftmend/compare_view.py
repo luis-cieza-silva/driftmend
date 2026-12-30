@@ -1,7 +1,8 @@
-"""Tell what changed between many files, for people, for an AI agent and as JSON.
+"""Tell what changed between many files, for an AI agent and as JSON.
 
-People and agents read the same text. Nothing is cut: columns that are together and
-changed in the same way are one line, with the letters of the first and the last one.
+People read `explain_change`, which is shorter. Here nothing is cut: columns that are
+together and changed in the same way are one line, with the letters of the first and the
+last one.
 """
 
 from collections.abc import Callable, Iterable, Sequence
@@ -61,7 +62,7 @@ def tell(comparison: Comparison) -> list[Line]:
         ]
     if len(comparison.groups) > 1:
         lines += [*_tell_how_to_join(comparison), Line("")]
-    if names := [change.after.name for change, _, _ in _find_periods(comparison)]:
+    if names := [change.after.name for change, _, _ in find_periods(comparison)]:
         lines += [
             Line(
                 "Only the period changes in some names, which is not a change",
@@ -80,7 +81,7 @@ def tell(comparison: Comparison) -> list[Line]:
     return lines
 
 
-def _find_periods(
+def find_periods(
     comparison: Comparison,
 ) -> list[tuple[FileChange, SheetChange, list[Pair]]]:
     """Return the names that are the same one, of another year or month."""
@@ -151,49 +152,49 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
         return [
             *lines,
             Line("Most columns have other names. It may be another report.", 2),
-            Line(f"Before: {_join_names(before.columns)}", 3),
-            Line(f"Now: {_join_names(after.columns)}", 3),
+            Line(f"Before: {join_names(before.columns)}", 3),
+            Line(f"Now: {join_names(after.columns)}", 3),
         ]
     if sheet.has_other_unit:
         lines.append(
             Line(f"The unit is {_quote(after.unit)}; before, {_quote(before.unit)}", 2)
         )
     if sheet.has_other_rows:
-        lines += _tell_rows(before, after)
+        lines += tell_rows(before, after)
     if sheet.new:
         lines.append(Line(f"New: {_count(len(sheet.new), 'column')}", 2, "green"))
-        lines += [Line(text, 3) for text in _list_columns(sheet.new)]
+        lines += [Line(text, 3) for text in list_columns(sheet.new)]
     if sheet.gone:
         text = f"Gone: {_count(len(sheet.gone), 'column')}, in the letters of before"
         lines.append(Line(text, 2, "red"))
-        lines += [Line(text, 3) for text in _list_columns(sheet.gone)]
+        lines += [Line(text, 3) for text in list_columns(sheet.gone)]
     for column, same in sheet.candidates:
         text = f'{column.letter} "{column.name}" is gone, and these new columns have'
         lines.append(Line(f"{text} the same texts. Check if one is it", 2, "yellow"))
-        lines += [Line(text, 3) for text in _list_columns(same)]
+        lines += [Line(text, 3) for text in list_columns(same)]
     if sheet.whole_move:
         lines.append(
-            Line(f"The whole table moved {_tell_move(sheet.whole_move)}", 2, "yellow")
+            Line(f"The whole table moved {tell_move(sheet.whole_move)}", 2, "yellow")
         )
     elif sheet.moved:
         text = f"Moved: {_count(len(sheet.moved), 'column')}"
         lines.append(Line(text, 2, "yellow"))
-    lines += [Line(text, 3) for text in _list_moves(sheet.pairs)]
+    lines += [Line(text, 3) for text in list_moves(sheet.pairs)]
     if misread := sheet.find_misread():
-        lines += _tell_misread(misread)
+        lines += tell_misread(misread)
     if sure := [pair for pair in sheet.renamed if pair.is_sure]:
         text = f"Other name, and the same data: {_count(len(sure), 'column')}"
         lines.append(Line(text, 2, "yellow"))
-        lines += [Line(text, 3) for text in _list_names(sure)]
+        lines += [Line(text, 3) for text in list_names(sure)]
     if unsure := [pair for pair in sheet.renamed if not pair.is_sure]:
         text = f"Other name: {_count(len(unsure), 'column')}"
         lines.append(Line(f"{text}. Check that the data is the same", 2, "yellow"))
-        lines += [Line(text, 3) for text in _list_names(unsure)]
+        lines += [Line(text, 3) for text in list_names(unsure)]
     if sheet.refilled:
         text = f"Same name, and other texts: {_count(len(sheet.refilled), 'column')}"
         lines.append(Line(f"{text}. Check that it is the same data", 2, "yellow"))
         lines += [
-            Line(f'{pair.after.letter}  "{pair.after.name}"{_tell_texts(pair)}', 3)
+            Line(f'{pair.after.letter}  "{pair.after.name}"{tell_texts(pair)}', 3)
             for pair in sheet.refilled
         ]
     if repeated := sheet.find_doubtful(Doubt.REPEATED):
@@ -202,13 +203,13 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
             Line(f"{text}, and not as many as before. Check which is which", 2)
         )
         lines += [
-            Line(text, 3) for text in _list_columns([pair.after for pair in repeated])
+            Line(text, 3) for text in list_columns([pair.after for pair in repeated])
         ]
     if sheet.restyled:
         count = _count(len(sheet.restyled), "column")
         text = f"Same name, written in another way: {count}"
         lines.append(Line(text, 2))
-        lines += [Line(text, 3) for text in _list_names(sheet.restyled)]
+        lines += [Line(text, 3) for text in list_names(sheet.restyled)]
     if sheet.damaged:
         lines.append(Line(tell_damaged(sheet.damaged), 2, "yellow"))
     if sheet.new_rows or sheet.gone_rows:
@@ -217,7 +218,7 @@ def _tell_sheet(sheet: SheetChange) -> list[Line]:
     return lines
 
 
-def _tell_rows(before: Form, after: Form) -> list[Line]:
+def tell_rows(before: Form, after: Form) -> list[Line]:
     lines = []
     starts = [form.header and form.header[0] for form in (before, after)]
     if starts[0] != starts[1]:
@@ -232,20 +233,20 @@ def _tell_rows(before: Form, after: Form) -> list[Line]:
     return lines
 
 
-def _tell_misread(misread: list[tuple[Column, Column]]) -> list[Line]:
+def tell_misread(misread: list[tuple[Column, Column]]) -> list[Line]:
     """Say what each letter had and has, with a line for those that go together."""
     count = _count(len(misread), "letter")
     has = "has" if len(misread) == 1 else "have"
     lines = [Line(f"Careful if you read by letter: {count} now {has} other data", 2)]
-    runs = _split(misread, lambda m: m[0].index, lambda m: _find_new_group(Pair(*m)))
+    runs = _split(misread, lambda m: m[0].index, lambda m: find_new_group(Pair(*m)))
     shown = 0
     for run in runs:
-        groups = _find_new_group(Pair(*run[0]))
+        groups = find_new_group(Pair(*run[0]))
         for block in [run] if groups else [[item] for item in run]:
             if len(lines) > _MAX_MISREAD:
                 break
             shown += len(block)
-            letters = _join_letters(block[0][0], block[-1][0])
+            letters = join_letters(block[0][0], block[-1][0])
             was, now = block[0][0].name, block[0][1].name
             if len(block) > 1 and groups:
                 was, now = (" › ".join(group) for group in groups)
@@ -291,11 +292,11 @@ def _tell_limits(comparison: Comparison) -> list[Line]:
     return lines
 
 
-def _list_columns(columns: Sequence[Column]) -> list[str]:
+def list_columns(columns: Sequence[Column]) -> list[str]:
     """Return a line for the columns together with the same names above."""
     lines = []
     for run in _split(columns, lambda c: c.index, lambda c: c.group):
-        letters = _join_letters(run[0], run[-1])
+        letters = join_letters(run[0], run[-1])
         if len(run) == 1 or not run[0].group:
             names = ", ".join(f'"{column.name}"' for column in run)
         else:
@@ -305,39 +306,39 @@ def _list_columns(columns: Sequence[Column]) -> list[str]:
     return lines
 
 
-def _list_moves(pairs: Sequence[Pair]) -> list[str]:
+def list_moves(pairs: Sequence[Pair]) -> list[str]:
     """Return a line for the columns that moved together."""
     lines = []
     for offset, group in groupby(pairs, lambda pair: pair.offset):
         if not offset:
             continue
         run = list(group)
-        was = _join_letters(run[0].before, run[-1].before)
-        now = _join_letters(run[0].after, run[-1].after)
+        was = join_letters(run[0].before, run[-1].before)
+        now = join_letters(run[0].after, run[-1].after)
         names = f'"{run[0].after.name}"'
         if len(run) > 1:
             names = f'from {names} to "{run[-1].after.name}"'
-        lines.append(f"{was} is now {now}, {_tell_move(offset)}: {names}")
+        lines.append(f"{was} is now {now}, {tell_move(offset)}: {names}")
     return lines
 
 
-def _list_names(pairs: Sequence[Pair]) -> list[str]:
+def list_names(pairs: Sequence[Pair]) -> list[str]:
     lines = []
     for run in _split(
-        pairs, lambda p: p.after.index, lambda p: (_find_new_group(p), _tell_texts(p))
+        pairs, lambda p: p.after.index, lambda p: (find_new_group(p), tell_texts(p))
     ):
-        letters = _join_letters(run[0].after, run[-1].after)
-        if groups := _find_new_group(run[0]):
+        letters = join_letters(run[0].after, run[-1].after)
+        if groups := find_new_group(run[0]):
             was, now = (" › ".join(group) for group in groups)
-            lines.append(f'{letters}  "{was}" is now "{now}"{_tell_texts(run[0])}')
+            lines.append(f'{letters}  "{was}" is now "{now}"{tell_texts(run[0])}')
             continue
         for pair in run:
             text = tell_names(pair.before, pair.after)
-            lines.append(f"{pair.after.letter}  {text}{_tell_texts(pair)}")
+            lines.append(f"{pair.after.letter}  {text}{tell_texts(pair)}")
     return lines
 
 
-def _tell_texts(pair: Pair) -> str:
+def tell_texts(pair: Pair) -> str:
     """Say how many texts are the same, and what else makes it not sure."""
     if not pair.texts or pair.before.key == pair.after.key and pair.is_sure:
         return ""
@@ -349,7 +350,7 @@ def _tell_texts(pair: Pair) -> str:
     return f" ({text})"
 
 
-def _find_new_group(pair: Pair) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
+def find_new_group(pair: Pair) -> tuple[tuple[str, ...], tuple[str, ...]] | None:
     """Return the names above that changed, before and now.
 
     The ones below are the same. Without any, the change is of the whole name.
@@ -381,17 +382,17 @@ def _split[T](
     return runs
 
 
-def _join_letters(first: Column, last: Column) -> str:
+def join_letters(first: Column, last: Column) -> str:
     return (
         first.letter if first.index == last.index else f"{first.letter}:{last.letter}"
     )
 
 
-def _join_names(columns: Sequence[Column]) -> str:
+def join_names(columns: Sequence[Column]) -> str:
     return ", ".join(f'{column.letter} "{column.name}"' for column in columns)
 
 
-def _tell_move(offset: int) -> str:
+def tell_move(offset: int) -> str:
     side = "right" if offset > 0 else "left"
     return f"{_count(abs(offset), 'column')} to the {side}"
 
@@ -440,7 +441,7 @@ def as_data(comparison: Comparison) -> dict:
                 "sheet": sheet.after.sheet,
                 "columns": [_describe_names(pair) for pair in pairs],
             }
-            for change, sheet, pairs in _find_periods(comparison)
+            for change, sheet, pairs in find_periods(comparison)
         ],
     }
 

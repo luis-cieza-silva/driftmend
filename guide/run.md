@@ -15,20 +15,21 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
-Stopped with 2024.xlsx: the script does not read well the new file.
-  table.csv is as it was before.
-  Last delivered there: 2023.xlsx, on 2024-03-05.
+Stopped with 2024.xlsx: the script gives a wrong table with it
+  table.csv still has the data of 2023.xlsx, of 2024-03-05.
   Compared with 2023.xlsx.
 
-What affects it
-  Line 6: "Amount" moved from C to D, and the script now takes "Region".
-    Clear: there is one way to repair it.
+1 thing to review
 
-What to do
-  What changed is clear. To repair the script, use --fix.
-  If the warning is right, correct the script and use run again.
-  If the table is right, use accept. The table is in:
-    .driftmend/transform.py/pending/table.csv
+  1.  "Total" moved from B to C, and the script now takes "Store"
+      Where           line 7 of transform.py
+      Why it matters  The script would take another column in its place.
+
+What to do now
+  To repair the script: use the same command with --fix
+  To repair it by hand: correct the script and use the same command
+  If the new table is right: drm accept transform.py
+  The new table, to review it: .driftmend/transform.py/pending/table.csv
 ```
 
 - **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
@@ -71,9 +72,10 @@ If it is not sure that two columns are the same data, `run` stops and asks:
 
 ```
 Is it the same data?
-  "Sales" (column B)
-    seems to be now "Total income" (column B)
-  If it is, use: drm confirm transform.py
+  "Total" (column B) may be now "Total income" (column B)
+
+What to do now
+  If it is the same data: drm confirm transform.py
 ```
 
 **`drm confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.

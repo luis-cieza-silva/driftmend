@@ -15,20 +15,26 @@ It puts the files in order, compares each one with the one before, and says whic
 
 ```
 3 files compared: 2 different forms
-In the order of their dates, each one with the file before.
+  In order of date, each file with the one before.
+  The form is where each column is and what it is called.
 
-  Form 1: sales_2022.xlsx, sales_2023.xlsx
+Files with the same form are together
+  Form 1: sales_2022.xlsx and sales_2023.xlsx
   Form 2: sales_2024.xlsx
 
-What changed in sales_2024.xlsx (before: sales_2023.xlsx)
-  Sheet "Sales"
-    New: 2 columns
-      D:E  "Central": Units, Amount
-    Moved: 4 columns
-      D:G is now F:I, 2 columns to the right: from "South › Units" to "East › Amount"
-    Careful if you read by letter: 4 letters now have other data
-      D:E was "South", and now it is "Central"
-      F:G was "East", and now it is "South"
+What changed in sales_2024.xlsx, compared with sales_2023.xlsx
+
+  1.  2 columns are new
+      Which           D:E "Central": Units, Amount
+
+  2.  4 columns are in another place
+      Which           D:G is now F:I: from "South" to "East"
+      Example         D:E was "South", and now it is "Central"
+      Why it matters  A script that takes a column by its letter or its place gets other
+                      data, without an error.
+
+To read them together
+  Form 2 is the newest: adapt the other files to it.
 ```
 
 - **Changes:** columns that are new, gone, moved or have another name, the unit, the sheets, the type of file, and the row where the header or the data starts.
