@@ -80,6 +80,20 @@ def test_a_doubt_is_not_said_as_a_fact():
     assert "It is not sure that it matters." in text
 
 
+def test_the_cause_goes_before_its_effect():
+    effect = Finding(Kind.TABLE, "The table has a new column.")
+    check = Check(Verdict.AFFECTED, [DOUBT, effect, RENAMED])
+
+    [part] = explain_check(check, "t.py", "a.xlsx").parts[:1]
+
+    titles = [note.title for note in part.notes]
+    assert titles == [
+        '"Product" is now "Products"',
+        "The table has a new column",
+        '"Store" has other texts',
+    ]
+
+
 def test_a_question_has_its_command():
     guess = Guess("Data", "Total", "B", "Total income", "B")
     check = Check(Verdict.AFFECTED, [replace(RENAMED, is_clear=False)], ERROR)

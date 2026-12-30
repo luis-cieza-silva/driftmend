@@ -22,7 +22,7 @@ Stopped with 2024.xlsx: the script gives a wrong table with it
 1 thing to review
 
   1.  "Total" moved from B to C, and the script now takes "Store"
-      Where           line 6 of transform.py
+      Where           line 7 of transform.py
       Why it matters  The script would take another column in its place.
 
 What to do now

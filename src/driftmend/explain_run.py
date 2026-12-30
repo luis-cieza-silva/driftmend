@@ -197,7 +197,10 @@ def _explain_findings(check: Check, script: str) -> list[Part]:
     if error := check.error:
         where = f" in line {error.line}" if error.line else ""
         parts.append(Part(f"The error of the script{where}", (_tell_error(error),)))
-    findings = sorted(check.findings, key=lambda finding: not finding.is_sure)
+    # First what is sure, and the cause before what it does to the table.
+    findings = sorted(
+        check.findings, key=lambda found: (not found.is_sure, found.kind is Kind.TABLE)
+    )
     if findings:
         title = f"{count(len(findings), 'thing')} to review"
         notes = tuple(_explain(f, script, check.is_clear) for f in findings)
