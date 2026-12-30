@@ -25,7 +25,7 @@ from driftmend.inspection import (
     show_differences,
     summarize,
 )
-from driftmend.outcome import Outcome, Run
+from driftmend.outcome import Outcome, Run, read_record
 from driftmend.read import read_book
 from driftmend.run import StateError, run_script
 from driftmend.run import accept as accept_table
@@ -489,6 +489,7 @@ def show(
         typer.Argument(help="The number of the run in history. Without it, the last."),
     ] = None,
     state: _StateFolder = None,
+    for_ai: _ForAI = False,
     as_json: _AsJson = False,
 ) -> None:
     """Show all that was said in one run."""
@@ -500,11 +501,17 @@ def show(
     record = wanted[-1]
     if as_json:
         typer.echo(json.dumps(record, ensure_ascii=False))
+        return
+    title = f"Run {record['number']}, {record.get('when', '')}"
+    text = f"{title}\n\n{record.get('text', 'It did not finish.')}"
+    if for_ai:
+        typer.echo(text)
+    elif run := read_record(record):
+        Screen().show_text(title)
+        Screen().show_page(explain_run(run))
     else:
-        Screen().show_text(
-            f"Run {record['number']}, {record.get('when', '')}\n\n"
-            f"{record.get('text', 'It did not finish.')}"
-        )
+        # It did not finish, or it is of another version: as it was said that day.
+        Screen().show_text(text)
 
 
 def _show_run(result: Run, for_ai: bool, as_json: bool) -> None:

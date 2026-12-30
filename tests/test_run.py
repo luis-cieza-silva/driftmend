@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from driftmend.check import Verdict
 from driftmend.cli import app
-from driftmend.outcome import Outcome
+from driftmend.outcome import Outcome, read_record
 from driftmend.run import StateError, accept, find_difference, run_script
 from driftmend.run_view import render
 from driftmend.state import State
@@ -433,6 +433,7 @@ def test_the_commands(report, monkeypatch):
     stopped = use("run", script, "2023.xlsx", "--out", "table.csv", "--ai")
     history = use("history", script)
     shown = use("show", script, 2)
+    shown_for_ai = use("show", script, 2, "--ai")
     accepted = use("accept", script, "--json")
 
     assert first.exit_code == 0
@@ -441,7 +442,9 @@ def test_the_commands(report, monkeypatch):
     assert "table.csv is as it was before." in stopped.output
     assert ".driftmend/transform.py/pending/table.csv" in stopped.output
     assert "stopped" in history.output
-    assert stopped.output.strip() in shown.output
+    assert stopped.output.strip() in shown_for_ai.output
+    assert "Run 2, 20" in shown.output
+    assert "1 thing to review" in shown.output
     assert json.loads(accepted.output)["outcome"] == "accepted"
     assert use("run", script, "2022.xlsx", "--out", "table.xlsx").exit_code == 2
     assert use("show", script, 99).exit_code == 1
@@ -457,3 +460,21 @@ def test_the_commands(report, monkeypatch):
     assert confirmed.exit_code == 0
     assert json.loads(confirmed.output)["outcome"] == "repaired"
     assert use("confirm", script).exit_code == 1
+
+
+def test_a_record_gives_back_its_run(report):
+    report.edit(BY_NAME)
+    path = report.write(2022, make_rows())
+    first = run_script(report.script, path, report.out)
+    rows = make_rows(["Department", "Total income", "Cost"], more=7)
+    stopped = run_script(report.script, report.write(2023, rows), report.out)
+
+    records = State(report.script).list_records()
+
+    assert stopped.guesses and stopped.last_delivery and stopped.check.error
+    assert [read_record(json.loads(json.dumps(r))) for r in records] == [first, stopped]
+
+
+def test_a_record_of_another_version_is_shown_as_it_was_said():
+    assert read_record({"number": 1, "when": "2026-12-30"}) is None
+    assert read_record({"number": 1, "outcome": "stopped", "other": 1}) is None
