@@ -4,9 +4,17 @@
 
 **Your script reads an Excel report that comes out again and again. One day the report changes, and the script fails, or gives a wrong table without an error. driftmend finds what changed, stops the wrong table, and can repair the script.**
 
-## An example
+## How it works
 
-A store gets a sales report every month, and this script takes two columns of it:
+You already have a Python script that turns an Excel file into a table. Instead of running it directly, you run it with `drm run`. Before it gives you the table, driftmend compares the new Excel file with the last one that your script read well:
+
+- **If your script still reads it well,** you get the table.
+- **If something changed and the table would be wrong, or it is not sure,** it stops, tells you what changed and keeps your last good table.
+- **If the change is clear,** it can repair your script when you ask for it.
+
+## Example: the sales of a store
+
+Every month the store gets an Excel file with its sales. This script takes the columns `Product` and `Total`:
 
 ```python
 # transform.py
@@ -18,44 +26,64 @@ def transform(path):
     return df[["Product", "Total"]]
 ```
 
-In January it works. In February somebody writes **Products** instead of **Product**, and adds a column:
+### January: the first table
 
-`january.xlsx`
+This is `january.xlsx`:
 
 | Product | Total |
 |---|---|
 | Coffee | 120 |
 | Bread | 150 |
-
-`february.xlsx`
-
-| Products | Category | Total |
-|---|---|---|
-| Coffee | Drinks | 135 |
-| Bread | Bakery | 165 |
-
-The script fails with February. driftmend says why, and does not touch the table of January:
+| … | … |
 
 ```
-$ drm run transform.py february.xlsx --out table.csv
-
-Stopped with february.xlsx: the script does not read well the new file.
-  table.csv is as it was before.
-
-What affects it
-  Line 7: "Product" is now "Products" (8 of 8 texts are the same).
-    Clear: there is one way to repair it.
+drm run transform.py january.xlsx --out table.csv
 ```
 
-With `--fix`, it repairs the script and gives the table of February. The script still reads the file of January:
+driftmend runs the script, saves the result in `table.csv` and remembers what this Excel file is like.
+
+### February: the Excel file changed
+
+Somebody renamed a column. It was **Product**, and in `february.xlsx` it is **Products**:
+
+| **Products** | Total |
+|---|---|
+| Coffee | 135 |
+| Bread | 165 |
+| … | … |
+
+The script looks for `Product`, which is not there any more. You use the same command with the new file:
 
 ```
-$ drm run transform.py february.xlsx --out table.csv --fix
-
-Repaired and delivered: 8 rows of february.xlsx in table.csv.
+drm run transform.py february.xlsx --out table.csv
 ```
 
-The two blocks are shortened, and the files have eight products.
+driftmend stops, and `table.csv` still has the sales of January. Among other things, it says:
+
+```
+Line 7: "Product" is now "Products" (8 of 8 texts are the same).
+  Clear: there is one way to repair it.
+```
+
+That is: line 7 of your script uses `Product`, and that column is now called `Products`. It knows it because the names are almost equal and the eight products are the same.
+
+### The repair
+
+Add `--fix` to the same command:
+
+```
+drm run transform.py february.xlsx --out table.csv --fix
+```
+
+Now your script understands both names, and `table.csv` has the sales of February:
+
+| Product | Total |
+|---|---|
+| Coffee | 135 |
+| Bread | 165 |
+| … | … |
+
+## What to know before you use it
 
 It works in the terminal, on your computer. It uses no AI and sends nothing anywhere. It never changes your Excel files, and it changes your script only if you ask for it.
 
@@ -69,23 +97,13 @@ pip install driftmend
 
 It needs Python 3.12 or newer. Install it in the same environment as your script, with pandas and everything else that it uses. The command is `drm`, and `driftmend` does the same.
 
-## Quick start
+## Use it with your script
 
-**1. Your script needs a function `transform(path)`** that reads one Excel file with pandas, returns a DataFrame and does nothing else, as in the example.
+1. **Put your code in a function `transform(path)`**, as in the example. It reads one Excel file with pandas, returns the table (a DataFrame) and does nothing else.
+2. **Make the first table with a file that your script reads well, and review it.** The next files are compared with that one.
+3. **Use the same command with each new file.**
 
-**2. Make the first table** with a file that the script reads well, and review it. The next files are compared with this one:
-
-```
-drm run transform.py january.xlsx --out table.csv
-```
-
-**3. Use the same command with each new file.** If the script still reads it well, you get the table. If not, it stops, says why, and `table.csv` stays as it was:
-
-```
-drm run transform.py february.xlsx --out table.csv
-```
-
-**4. If it stopped, choose what to do:**
+If it stops, look at what it says:
 
 | What it says | What to do |
 |---|---|

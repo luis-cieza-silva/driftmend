@@ -1,6 +1,6 @@
 # Guide
 
-The detail of each command. To start, see the [quick start](../README.md#quick-start).
+The detail of each command. To start, see the [README](../README.md#use-it-with-your-script).
 
 - [`compare`](compare.md): which files of a report changed their form, and what changed.
 - [`check`](check.md): if what changed affects your script, and in which line.
