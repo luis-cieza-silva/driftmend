@@ -63,6 +63,10 @@ _WORDS = {
         "If they are data, they are missing in the table.",
         "Look at those rows in the Excel file.",
     ),
+    Kind.TABLE_NAME: _Words(
+        "What uses the table may look for the name of before.",
+        "If it is the same data, the script can keep the name of before.",
+    ),
     Kind.TABLE: _Words(
         "The table would not have the same data as before.",
         "Compare the new table with the one before.",

@@ -28,6 +28,8 @@ TIMEOUT = 300
 _ALIKE_NAME = 0.5
 _PROGRAM = "import driftmend._script as script\nscript.main()"
 _WHOLE = ["*"]
+# A repair takes this away: the table keeps the name of before.
+IN_TABLE = ", and the table gets the new name"
 # Cells that are named. Of the others, only how many.
 _MAX_CELLS = 5
 _SIDES = "start", "end"
@@ -56,6 +58,8 @@ class Kind(StrEnum):
     ROWS = "rows"
     # The table of the script is not like the one before.
     TABLE = "table"
+    # A column of the table has the new name that it has in the file.
+    TABLE_NAME = "table name"
     # Something that could not be reviewed.
     LIMIT = "limit"
 
@@ -394,6 +398,31 @@ class _Judge:
         self._misread = misread
         self.findings: list[Finding] = []
         self.harmless: list[str] = []
+        # The names of the table that are others because they are so in the file.
+        self.table_names = self._find_table_names()
+        # Those that were said with their cause.
+        self.told_names: set[str] = set()
+
+    def _find_table_names(self) -> dict[str, str]:
+        """Return each name that the table lost, with the one that took its place."""
+        if not self._after:
+            return {}
+        some, others = (
+            {simplify(name) for name in table["columns"]}
+            for table in (self._before, self._after)
+        )
+        found = [
+            names
+            for sheet in self._change.sheets
+            for pair in sheet.pairs
+            if str(pair.before.index) in _get_used(self._before, sheet)
+            and (names := _name_in_table(pair))
+            and names[0] in some - others
+            and names[1] in others - some
+        ]
+        # With the same name in two columns, it is not known which one it is.
+        times = [Counter(names[n] for names in found) for n in (0, 1)]
+        return {a: b for a, b in found if times[0][a] == times[1][b] == 1}
 
     def _add(self, kind: Kind, text: str, lines=(), **options) -> None:
         self.findings.append(Finding(kind, text, tuple(lines), **options))
@@ -526,7 +555,7 @@ class _Judge:
             ("does not have the column", 0, 1),
         ):
             for name, key in zip(columns[some], names[some], strict=True):
-                if key not in names[others]:
+                if key not in names[others] and key not in self.told_names:
                     text = f'The table of the script {text} "{clean(name)}".'
                     self._add(Kind.TABLE, text)
 
@@ -596,6 +625,13 @@ class _Columns:
             return
         self._review_pair(pair, lines)
 
+    def _tell_table_name(self, pair: Pair, lines: list[int]) -> None:
+        """Say once the new name of a column and that the table has it too."""
+        text = f"{tell_names(pair.before, pair.after)}{_tell_texts(pair)}"
+        text += f"{IN_TABLE}."
+        self._judge._add(Kind.TABLE_NAME, text, lines, is_clear=pair.is_sure)
+        self._judge.told_names.update(_name_in_table(pair))
+
     def _review_pair(self, pair: Pair, lines: list[int]) -> None:
         text = f"{_quote(pair.before)} is now {_quote(pair.after)}"
         is_broken = self._read is None and self._is_named(pair.before)
@@ -613,6 +649,10 @@ class _Columns:
         elif pair.doubt is Doubt.OTHER_TEXTS:
             text = f"{_quote(pair.after)} has other texts{_tell_texts(pair)}."
             self._judge._add(Kind.CONTENT, text, lines, is_sure=False)
+        elif (names := _name_in_table(pair)) and (
+            self._judge.table_names.get(names[0]) == names[1]
+        ):
+            self._tell_table_name(pair, lines)
         elif pair.doubt and self._read is not None and self._knows(pair):
             self._judge.harmless.append(f"{text}: the script has both names.")
         elif pair.doubt:
@@ -763,7 +803,11 @@ class _Columns:
         for index, target in self._expected.items():
             column, after = self._columns[index], self._new_columns[target]
             if target in self._now:
-                if _is_other_effect(self._used[index], self._now[target]):
+                table_names = self._judge.table_names
+                before = [
+                    table_names.get(simplify(name), name) for name in self._used[index]
+                ]
+                if _is_other_effect(before, self._now[target]):
                     text = f"{_quote(after)} goes to another column of the table."
                     self._judge._add(Kind.TABLE, text, self._find_lines(column))
                 elif index != target:
@@ -847,6 +891,20 @@ def _has_other_school_year(pair: Pair) -> bool:
         for column in (pair.before, pair.after)
     )
     return before == after
+
+
+def _get_used(answer: dict, sheet: SheetChange) -> dict:
+    return (answer["sheets"].get(sheet.before.sheet) or {}).get("columns", {})
+
+
+def _name_in_table(pair: Pair) -> tuple[str, str] | None:
+    """Return both names as pandas gives them. None if they can be other data."""
+    if pair.doubt in (Doubt.OTHER_PERIOD, Doubt.OTHER_TEXTS, Doubt.REPEATED):
+        return None
+    if not pair.before.names or not pair.after.names:
+        return None
+    before, after = (simplify(c.names[-1]) for c in (pair.before, pair.after))
+    return (before, after) if before != after else None
 
 
 def _is_other_effect(before: list[str], after: list[str]) -> bool:
