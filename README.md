@@ -4,11 +4,11 @@
 
 **Your Python script makes a table from an Excel file that is updated from time to time. One day the file comes with a change, and the script fails or makes a wrong table without a warning.**
 
-![In January the column is called Product and the script makes the table. In February it is called Products and the script fails.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/problem.en.svg)
+![In January the column is called Product and the script makes the table. In February it is called Products and the script fails.](assets/problem.en.svg)
 
 **driftmend (`drm`) finds the change and tells you how to fix your script:**
 
-![drm compares the new Excel file with the last one and runs your script. If it runs well, the table is created. If a change affects it, it tells you what changed and how to fix it.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/how-it-works.en.svg)
+![drm compares the new Excel file with the last one and runs your script. If it runs well, the table is created. If a change affects it, it tells you what changed and how to fix it.](assets/how-it-works.en.svg)
 
 ## Try it
 
@@ -43,7 +43,7 @@ print(driftmend.run(clean, file="february.xlsx", out="february_table.csv"))
 
 With January, `january_table.csv` is created. With February, drm tells you what changed, where, and how to fix it:
 
-![The message of drm: the column Product is now called Products, your code uses it in line 15, and the line that fixes it.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/message.en.svg)
+![The message of drm: the column Product is now called Products, your code uses it in line 15, and the line that fixes it.](assets/message.en.svg)
 
 ## Fix it
 

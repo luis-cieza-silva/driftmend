@@ -4,11 +4,11 @@
 
 **Tu script de Python genera una tabla a partir de un Excel que se actualiza cada cierto tiempo. Un día el Excel llega con un cambio, y el script falla o genera una tabla equivocada sin avisar.**
 
-![En enero la columna se llama Producto y el script genera la tabla. En febrero se llama Productos y el script falla.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/problem.es.svg)
+![En enero la columna se llama Producto y el script genera la tabla. En febrero se llama Productos y el script falla.](assets/problem.es.svg)
 
 **driftmend (`drm`) detecta el cambio y te dice cómo corregir tu script:**
 
-![drm compara el Excel nuevo con el anterior y ejecuta tu script. Si se ejecuta bien, se genera la tabla. Si un cambio lo afecta, te dice qué cambió y cómo corregirlo.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/how-it-works.es.svg)
+![drm compara el Excel nuevo con el anterior y ejecuta tu script. Si se ejecuta bien, se genera la tabla. Si un cambio lo afecta, te dice qué cambió y cómo corregirlo.](assets/how-it-works.es.svg)
 
 ## Pruébalo
 
@@ -43,7 +43,7 @@ print(driftmend.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
 
 Con enero se crea `enero_tabla.csv`. Con febrero, drm te dice qué cambió, dónde y cómo corregirlo:
 
-![El mensaje de drm: la columna Producto ahora se llama Productos, tu código la usa en la línea 15, y la línea que la corrige.](https://raw.githubusercontent.com/luis-cieza-silva/driftmend/main/assets/message.es.svg)
+![El mensaje de drm: la columna Producto ahora se llama Productos, tu código la usa en la línea 15, y la línea que la corrige.](assets/message.es.svg)
 
 ## Corrígelo
 

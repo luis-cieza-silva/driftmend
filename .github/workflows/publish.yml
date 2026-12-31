@@ -24,5 +24,11 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run pytest
+      # PyPI does not have the files of the repository, so its images need an address.
+      - name: Give the images of the README their address
+        run: |
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME"
+          perl -pi -e "s{\]\(assets/}{]($url/assets/}g" README.md
+          test "$(grep -c "]($url/assets/" README.md)" = 3
       - run: uv build
       - run: uv publish --trusted-publishing always

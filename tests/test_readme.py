@@ -31,6 +31,8 @@ def run(folder, code):
 def test_the_code_of_the_readme(tmp_path, language):
     name, before, after, table = LANGUAGES[language]
     text = (ROOT / name).read_text("utf-8")
+    images = re.findall(r"!\[.*?\]\((.*?)\)", text)
+    assert len(images) == 3 and all((ROOT / image).is_file() for image in images)
     quickstart, fixed, template = re.findall(r"```python\n(.*?)```", text, re.S)
     first, second = (tmp_path / f"{month}_{table}.csv" for month in (before, after))
 
