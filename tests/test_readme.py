@@ -50,8 +50,7 @@ def test_the_code_of_the_readme(tmp_path, language):
     for row in rows:
         assert f"| {' | '.join(row)} |" in text
 
+    # In the same folder, as somebody does after trying the example.
     first.unlink()
-    (tmp_path / "other").mkdir()
-    (tmp_path / f"{before}.xlsx").rename(tmp_path / "other" / f"{before}.xlsx")
-    assert run(tmp_path / "other", template) == ""
-    assert (tmp_path / "other" / first.name).exists()
+    assert run(tmp_path, template) == ""
+    assert first.exists()

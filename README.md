@@ -73,14 +73,14 @@ import driftmend
 import pandas as pd
 
 
-def clean(path):
+def prepare(path):
     df = pd.read_excel(path)
     # Put your transformations here.
     return df
 
 
 result = driftmend.run(
-    clean,
+    prepare,
     file="january.xlsx",  # your Excel file
     out="january_table.csv",  # the table that you want to create
 )

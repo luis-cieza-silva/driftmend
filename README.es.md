@@ -73,14 +73,14 @@ import driftmend
 import pandas as pd
 
 
-def limpiar(archivo):
+def preparar(archivo):
     df = pd.read_excel(archivo)
     # Pon aquí tus transformaciones.
     return df
 
 
 resultado = driftmend.run(
-    limpiar,
+    preparar,
     file="enero.xlsx",  # tu Excel
     out="enero_tabla.csv",  # la tabla que quieres generar
 )
