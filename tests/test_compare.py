@@ -10,8 +10,11 @@ from driftmend._units import find_unit_phrase
 from driftmend.cli import app
 from driftmend.compare import Doubt, compare_files, find_files
 from driftmend.compare_view import as_data, render
+from driftmend.explain_change import explain_comparison
 from driftmend.form import describe, is_damaged, repair_letters
 from driftmend.read import read_book
+
+from .test_human import draw
 
 BANKS = ["North", "South", "East"]
 
@@ -642,7 +645,7 @@ def test_find_unit_phrase(text, expected):
 # The command
 
 
-def test_the_example_of_the_readme(tmp_path):
+def test_the_example_of_the_guide(tmp_path):
     def make(regions):
         rows = make_banks(regions)
         rows[3] = ["City", *["Units", "Amount"] * len(regions)]
@@ -651,10 +654,15 @@ def test_the_example_of_the_readme(tmp_path):
     for year in (2022, 2023, 2024):
         regions = ["North", "Central", "South", "East"] if year == 2024 else BANKS
         save(tmp_path / f"sales_{year}.xlsx", make(regions), sheet="Sales")
-    readme = (Path(__file__).parent.parent / "README.md").read_text("utf-8")
-    example = readme.partition("3 files compared")[2].partition("```")[0].strip()
+    guide = Path(__file__).parent.parent / "guide" / "compare.md"
+    text = guide.read_text("utf-8")
+    example = text.partition("3 files compared")[2].partition("```")[0].strip()
 
-    assert example in render(compare_files(find_files([tmp_path])))
+    assert example
+    page = explain_comparison(compare_files(find_files([tmp_path])))
+    shown = draw(lambda screen: screen.show_page(page), 88)
+    shown = "\n".join(line.rstrip() for line in shown.split("\n"))
+    assert example in shown
 
 
 def test_find_files_skips_what_is_not_a_report(tmp_path):
