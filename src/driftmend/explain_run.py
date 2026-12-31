@@ -51,7 +51,7 @@ _WORDS = {
         "Use the new place, or look for the column by its name.",
     ),
     Kind.CONTENT: _Words(
-        "The script reads it without an error, but it may be other data.",
+        "The script runs without an error, but it may be other data.",
         "Compare that column in the two files.",
     ),
     Kind.PERIOD: _Words(
@@ -126,9 +126,11 @@ def explain_run(
     answer, style = _answer(run, who)
     parts = [*_explain_earlier(run)]
     if run.broken:
-        text = f"{_capitalize(who)} has to read the new file and also the earlier ones."
+        text = f"{_capitalize(who)} has to work with the new file and the earlier ones."
         lines = (*map(_tell_broken, run.broken), text)
-        parts.append(Part(f"Earlier files that {who} does not read well", lines))
+        parts.append(
+            Part(f"Earlier files that {who} does not work with any more", lines)
+        )
     if run.check and run.outcome in (Outcome.REPAIRED, Outcome.ACCEPTED):
         # It is already solved, so only what was different matters.
         lines = tuple(_tell_change(finding)[0] for finding in run.check.findings)
@@ -194,7 +196,7 @@ def _tell_stop(run: Run, who: str) -> tuple[str, str]:
     is_there = run.last_delivery or os.path.exists(run.out)
     start = f"{_shorten(run.out)} was not {'updated' if is_there else 'created'}"
     if run.broken:
-        text = f"{who} does not read an earlier file well"
+        text = f"{who} does not work with an earlier file any more"
         return f"{start}: {text}", "bold red"
     if run.check and run.check.problem:
         return f"{start}: {who} could not be checked with {run.file}", "bold yellow"
@@ -213,7 +215,7 @@ def _tell_state(run: Run) -> tuple[str, ...]:
     """Say which table is there now, and with what the file was compared."""
     lines = []
     if run.outcome is Outcome.UNDONE:
-        lines.append(f"It does not read {run.file} any more.")
+        lines.append(f"It does not work with {run.file} any more.")
         lines.append("The tables that were delivered stay as they are.")
     if run.outcome is Outcome.STOPPED:
         if last := run.last_delivery:
@@ -304,7 +306,7 @@ def _tell_fix(finding: Finding, function: str) -> tuple[str | Code, ...]:
     if finding.kind is Kind.NAME and not function and finding.text.endswith(_DOUBT):
         return ()  # The page asks if it is the same data, with the command to use.
     if function and (code := _write_rename(finding)):
-        # With the new name only, it would not read the earlier files.
+        # With the new name only, it would not work with the earlier files.
         text = "If it is the same data, add this line after you read the file:"
         return (text, "", Code(code))
     text = _WORDS[finding.kind].to_do
@@ -349,7 +351,7 @@ def _explain_earlier(run: Run) -> list[Part]:
             f"Review their tables in {_shorten(run.folder)}/forms",
             f"Start with {run.first_earlier}: the others are compared with it.",
         )
-        title = f"{count(run.earlier, 'earlier file')} read well"
+        title = f"The script made the table of {count(run.earlier, 'earlier file')}"
         parts.append(Part(title, lines))
     if run.left_out:
         lines = tuple(f"{name}: {why}" for name, why in run.left_out)
@@ -382,7 +384,7 @@ def _tell_what_is_next(run: Run) -> tuple[str | Code, ...]:
     if run.outcome is Outcome.REPAIRED:
         changed, forms = run.changed
         return (
-            f"{changed} now reads this file and also the earlier ones.",
+            f"{changed} now works with this file and also with the earlier ones.",
             f"Keep {forms} next to it: it has the names of each file.",
             "To go back to the script before the repair, in the terminal:",
             Code(f"drm undo {shlex.quote(changed)}"),
@@ -399,9 +401,9 @@ def _tell_how_to_continue(
     lines: list[str | Code] = []
     if function:
         findings = run.check.findings if run.check else []
-        # The line that is given already reads the earlier files.
+        # With the line that is given, it also works with the earlier files.
         if not findings or not all(map(_write_rename, findings)):
-            text = f"After the change, {function} must still read the earlier files."
+            text = f"After the change, {function} must still work with earlier files."
             parts.append(Part("What to do now", (text,)))
         if run.guesses or run.can_be_repaired:
             text = (

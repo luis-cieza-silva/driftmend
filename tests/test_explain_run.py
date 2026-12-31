@@ -158,9 +158,9 @@ def test_what_else_a_run_can_say():
     text = show(explain_run(run))
 
     for part in (
-        "the script does not read an earlier file well",
+        "the script does not work with an earlier file any more",
         "2020.xlsx: line 6: KeyError",
-        "2 earlier files read well",
+        "The script made the table of 2 earlier files",
         "2019.xlsx: it has no table",
         "It was not repaired. It has two sheets.",
         "It stopped 3 times since then.",
