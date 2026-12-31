@@ -193,7 +193,7 @@ def draw_message(texts):
         y = 62 + 21 * number
         parts.append(write(24, y, line, 14, color, weight, "start", MONO))
     title = make_message(texts)
-    return draw(860, 62 + 21 * len(lines), parts, title, fill="#0f172a")
+    return draw(920, 62 + 21 * len(lines), parts, title, fill="#0f172a")
 
 
 def main():
