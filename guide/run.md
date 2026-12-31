@@ -15,23 +15,14 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
-table.csv was not updated: the script gives a wrong table with 2024.xlsx
+table.csv was not updated: in 2024.xlsx, "Total" moved from column B to C, and the script now takes "Store".
 
-What changed in the Excel file
-  "Total" moved from B to C, and the script now takes "Store".
+  Where:    transform.py, line 7
+  Fix:      add --fix to the command
 
-How it affects your script
-  The script would take another column in its place (transform.py, line 7).
-
-What to do now
-  To repair the script, add --fix to the command.
-  To repair it by hand, correct the script and run it again.
-
-If you think that the new table is right
-  1. Open the new table:
-      .driftmend/transform.py/pending/table.csv
-  2. If it is right, approve it:
-      drm accept transform.py
+  If the new table is right:
+  Review:   .driftmend/transform.py/pending/table.csv
+  Approve:  drm accept transform.py
 ```
 
 - **If it stops, the table stays as it was.** With `--ai` or `--json`, it also says from which file it was delivered, on which day, and how many times it stopped since then.
@@ -73,13 +64,12 @@ df = read_known(path, sheet_name="Sales")
 If it is not sure that two columns are the same data, `run` stops and asks:
 
 ```
-Is it the same data?
-  "Total" (column B) may now be "Total income" (column B)
+table.csv was not updated: in 2024.xlsx, the column "Total" may now be called "Total income".
 
-What to do now
-  If it is the same data, repair the script:
-      drm confirm transform.py
-  To repair it by hand, correct the script and run it again.
+  Where:    transform.py, line 6
+  Fix:      drm confirm transform.py
+
+  Use the fix only if it is the same data.
 ```
 
 **`drm confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.

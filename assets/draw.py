@@ -33,7 +33,6 @@ TEXTS = {
         "script. If it runs well, the table is created. If a change affects it, drm "
         "tells you what changed and how to fix it.",
         "table": "february_table.csv",
-        "function": "clean()",
     },
     "es": {
         "months": ("enero.xlsx", "febrero.xlsx"),
@@ -55,24 +54,14 @@ TEXTS = {
         "se ejecuta bien, se genera la tabla. Si un cambio lo afecta, drm te dice qué "
         "cambió y cómo corregirlo.",
         "table": "febrero_tabla.csv",
-        "function": "limpiar()",
     },
 }
 
-MESSAGE = """{table} was not created: {function} fails with {after}
+MESSAGE = """{table} was not created: in {after}, \
+the column "{old}" is now called "{new}".
 
-What changed in the Excel file
-  The column "{old}" is now called "{new}".
-  Its 8 texts are the same as before.
-
-How it affects your script
-  {function} looks for the old name (quickstart.py, line 15).
-  Python error (quickstart.py, line 15): KeyError: ['{old}'] not in index
-
-How to fix it
-  If it is the same data, add this line after you read the file:
-
-      df = df.rename(columns={{"{new}": "{old}"}})"""
+  Where:    quickstart.py, line 15
+  Fix:      df = df.rename(columns={{"{new}": "{old}"}})"""
 
 
 def write(x, y, text, size=15, color=INK, weight=400, anchor="middle", font=SANS):
@@ -176,12 +165,10 @@ def draw_how(texts):
 
 
 def make_message(texts):
-    before, after = texts["months"]
+    after = texts["months"][1]
     old, new, _ = texts["columns"]
     return MESSAGE.format(
         table=texts["table"],
-        function=texts["function"],
-        before=before,
         after=after,
         old=old,
         new=new,
@@ -198,7 +185,7 @@ def draw_message(texts):
         color = "#e2e8f0"
         if number == 0:
             color = "#fca5a5"
-        elif line.startswith("      "):
+        elif line.startswith("  Fix:"):
             color = "#86efac"
         elif line and not line.startswith(" "):
             color = "#ffffff"
@@ -206,7 +193,7 @@ def draw_message(texts):
         y = 62 + 21 * number
         parts.append(write(24, y, line, 14, color, weight, "start", MONO))
     title = make_message(texts)
-    return draw(760, 62 + 21 * len(lines), parts, title, fill="#0f172a")
+    return draw(860, 62 + 21 * len(lines), parts, title, fill="#0f172a")
 
 
 def main():

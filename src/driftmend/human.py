@@ -24,10 +24,11 @@ from driftmend.inspect_view import (
     pick_example,
 )
 from driftmend.inspection import describe_cell
-from driftmend.notes import Code, Note, Page
+from driftmend.notes import Note, Page, Row
 
 _MAX_GROUPS = 12
 _LABEL_WIDTH = 14
+_ROW_WIDTH = 10
 _MAX_CELL_WIDTH = 24
 _MIN_CELL_WIDTH = 3
 # Not every terminal can show these.
@@ -60,9 +61,11 @@ class Screen:
                 self._show_items(part.notes, has_end=False)
         self._print()
 
-    def _show_line(self, text: str | Code, style: str = "") -> None:
-        if isinstance(text, Code):
-            self._print_whole(f"      {_make_printable(text.text)}", "cyan")
+    def _show_line(self, text: str | Row, style: str = "") -> None:
+        if isinstance(text, Row):
+            line = self._text(f"  {text.label + ':':<{_ROW_WIDTH}}", "dim")
+            line.append(self._text(_make_printable(text.text)))
+            self._console.print(line, soft_wrap=True)
             return
         if not text:
             self._print()

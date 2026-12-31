@@ -5,9 +5,10 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True, slots=True)
-class Code:
-    """A line to copy, such as a path or a command. It is never cut."""
+class Row:
+    """A short label with a place, a path or a line to copy, which is never cut."""
 
+    label: str
     text: str
 
 
@@ -31,7 +32,7 @@ class Part:
     """A block of the page with its title."""
 
     title: str = ""
-    lines: tuple[str | Code, ...] = ()
+    lines: tuple[str | Row, ...] = ()
     notes: tuple[Note, ...] = ()
     # One of rich.
     style: str = "bold"

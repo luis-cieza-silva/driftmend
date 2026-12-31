@@ -72,7 +72,8 @@ def test_a_function_with_any_name_and_what_it_uses(report):
 
     assert not stopped.ok
     text = say(stopped)
-    assert "table.csv was not updated: clean() fails with 2023.xlsx" in text
+    assert "table.csv was not updated: in 2023.xlsx, " in text
+    assert 'the column "Department" is now called "Departments".' in text
     line = clean.__code__.co_firstlineno + 2
     assert f"test_api.py, line {line}" in text
     assert 'df = df.rename(columns={"Departments": "Department"})' in text
