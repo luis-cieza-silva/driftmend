@@ -25,7 +25,8 @@ from driftmend.state import FOLDER, write_whole
 if TYPE_CHECKING:
     import pandas as pd
 
-_WIDTH = 88
+# Each sentence in one line. Who shows the text knows its own width.
+_WIDTH = 10_000
 
 
 class Result:
@@ -88,7 +89,7 @@ class Result:
         page = (
             explain_run(self._run, f"{source.name}()", source.place)
             if source
-            else explain_run(self._run)
+            else explain_run(self._run, in_python=True)
         )
         Screen(console).show_page(page)
         return "\n".join(line.rstrip() for line in text.getvalue().split("\n")).strip()

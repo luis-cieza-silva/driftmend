@@ -72,9 +72,9 @@ def test_a_function_with_any_name_and_what_it_uses(report):
 
     assert not stopped.ok
     text = say(stopped)
-    assert "Stopped with 2023.xlsx: clean() fails with it" in text
+    assert "table.csv was not updated: clean() fails with 2023.xlsx" in text
     line = clean.__code__.co_firstlineno + 2
-    assert f"The error of clean() in line {line} of test_api.py" in text
+    assert f"test_api.py, line {line}" in text
     assert 'df = df.rename(columns={"Departments": "Department"})' in text
     assert "drm " not in text and "the script" not in text
     with pytest.raises(ValueError, match="no table to use"):
@@ -191,7 +191,7 @@ def test_a_program_that_runs_on_its_own(report):
     )
 
     assert "True 20" in done.stdout, done.stderr
-    assert "in line 10 of etl.py" in " ".join(done.stdout.split())
+    assert "etl.py, line 10" in done.stdout
     assert (report / ".driftmend" / "functions" / "clean.py").is_dir()
 
 

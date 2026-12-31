@@ -15,21 +15,25 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
-Stopped with 2024.xlsx: the script gives a wrong table with it
-  table.csv still has the data of 2023.xlsx, of 2024-03-05.
-  Compared with 2023.xlsx.
+table.csv was not updated: the script gives a wrong table with 2024.xlsx
+  It still has the data of 2023.xlsx, of 2024-03-05.
 
-1 thing to review
+What changed from 2023.xlsx to 2024.xlsx
+  "Total" moved from B to C, and the script now takes "Store".
+  The script would take another column in its place.
 
-  1.  "Total" moved from B to C, and the script now takes "Store"
-      Where           line 7 of transform.py
-      Why it matters  The script would take another column in its place.
+Where your code uses it
+  transform.py, line 7
 
 What to do now
-  To repair the script: use the same command with --fix
-  To repair it by hand: correct the script and use the same command
-  If the new table is right: drm accept transform.py
-  The new table, to review it: .driftmend/transform.py/pending/table.csv
+  To repair the script, add --fix to the command.
+  To repair it by hand, correct the script and run it again.
+
+If you think that the new table is right
+  1. Open the new table:
+      .driftmend/transform.py/pending/table.csv
+  2. If it is right, approve it:
+      drm accept transform.py
 ```
 
 - **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
@@ -72,10 +76,12 @@ If it is not sure that two columns are the same data, `run` stops and asks:
 
 ```
 Is it the same data?
-  "Total" (column B) may be now "Total income" (column B)
+  "Total" (column B) may now be "Total income" (column B)
 
 What to do now
-  If it is the same data: drm confirm transform.py
+  If it is the same data, repair the script:
+      drm confirm transform.py
+  To repair it by hand, correct the script and run it again.
 ```
 
 **`drm confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.

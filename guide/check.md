@@ -21,20 +21,21 @@ def transform(path):
 ```
 group.py fails with february.xlsx
 
-The error of the script in line 6
-  KeyError: ['Product'] not in index
+What changed in february.xlsx
+  The column "Product" is now called "Products".
+  8 of its 8 texts are the same.
 
-1 thing to review
+Where your code uses it
+  group.py, lines 6 and 7
 
-  1.  "Product" is now "Products" (8 of 8 texts are the same)
-      Where           lines 6 and 7 of group.py
-      Why it matters  The script looks for the name of before.
-
-What changed and does not matter for the script
-  "Total" moved from C to D: the script looks for it by its name.
-
-What to do now
+How to fix it
   driftmend can repair the script: use drm run with --fix.
+
+Python error
+  KeyError: ['Product'] not in index (group.py, line 6)
+
+It also changed, and does not affect it
+  "Total" moved from C to D: the script looks for it by its name.
 ```
 
 It also finds the change that gives a wrong table without an error, such as a script that takes the third column when the third one is now another. To know it, `check` runs the script many times with one column changed in memory, and sees if the table changes. So:

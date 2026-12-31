@@ -24,7 +24,7 @@ from driftmend.inspect_view import (
     pick_example,
 )
 from driftmend.inspection import describe_cell
-from driftmend.notes import Note, Page
+from driftmend.notes import Code, Note, Page
 
 _MAX_GROUPS = 12
 _LABEL_WIDTH = 14
@@ -60,7 +60,13 @@ class Screen:
                 self._show_items(part.notes, has_end=False)
         self._print()
 
-    def _show_line(self, text: str, style: str = "") -> None:
+    def _show_line(self, text: str | Code, style: str = "") -> None:
+        if isinstance(text, Code):
+            self._print_whole(f"      {_make_printable(text.text)}", "cyan")
+            return
+        if not text:
+            self._print()
+            return
         line = self._text(_one_line(text), style)
         self._console.print(Padding(line, (0, 0, 0, 2), expand=False))
 
