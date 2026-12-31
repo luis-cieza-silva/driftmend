@@ -59,8 +59,8 @@ TEXTS = {
 
 MESSAGE = """{table} was not created: in {after}, \
 the column "{old}" is now called "{new}".
-
   Where:    quickstart.py, line 15
+
   Fix:      df = df.rename(columns={{"{new}": "{old}"}})"""
 
 

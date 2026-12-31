@@ -20,8 +20,8 @@ def transform(path):
 
 ```
 group.py fails: in february.xlsx, the column "Product" is now called "Products".
-
   Where:    group.py, lines 6 and 7
+
   Fix:      drm run with --fix
 
 It also changed, and does not affect it

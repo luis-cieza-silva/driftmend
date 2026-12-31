@@ -16,8 +16,8 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 
 ```
 table.csv was not updated: in 2024.xlsx, "Total" moved from column B to C, and the script now takes "Store".
-
   Where:    transform.py, line 7
+
   Fix:      add --fix to the command
 
   If the new table is right:
@@ -65,8 +65,8 @@ If it is not sure that two columns are the same data, `run` stops and asks:
 
 ```
 table.csv was not updated: in 2024.xlsx, the column "Total" may now be called "Total income".
-
   Where:    transform.py, line 6
+
   Fix:      drm confirm transform.py
 
   Use the fix only if it is the same data.

@@ -54,8 +54,14 @@ class Screen:
             if part.title:
                 self._title(_one_line(part.title), style=part.style)
             style = "" if part.title else part.style.replace("bold", "")
+            before: str | Row = ""
             for text in part.lines:
+                # What to do is apart from the error and from its place.
+                if _is_action(text) and isinstance(before, Row):
+                    if not _is_action(before) or before.label == "Fix":
+                        self._print()
                 self._show_line(text, style)
+                before = text
             if part.notes:
                 self._print()
                 self._show_items(part.notes, has_end=False)
@@ -64,7 +70,8 @@ class Screen:
     def _show_line(self, text: str | Row, style: str = "") -> None:
         if isinstance(text, Row):
             line = self._text(f"  {text.label + ':':<{_ROW_WIDTH}}", "dim")
-            line.append(self._text(_make_printable(text.text)))
+            color = "green" if text.label == "Fix" else ""
+            line.append(self._text(_make_printable(text.text), color))
             self._console.print(line, soft_wrap=True)
             return
         if not text:
@@ -413,3 +420,7 @@ def _make_printable(text: str) -> str:
 
 def _count(count: int, name: str) -> str:
     return f"{count:,} {name}" + ("" if count == 1 else "s")
+
+
+def _is_action(text: str | Row) -> bool:
+    return isinstance(text, Row) and text.label not in ("Where", "Error")

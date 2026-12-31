@@ -45,7 +45,7 @@ def explain_check(check: Check, script: str, file: str) -> Page:
         fix = "drm run with --fix" if check.is_clear else ""
         rows = [Row("Fix", fix)] if fix else []
         answer, parts = _explain_problems(check, start, file, "the script", script)
-        parts = _add_rows(parts, rows)
+        lines, parts = _join_place(lines, _add_rows(parts, rows))
     parts += _explain_harmless(check)
     if not check.problem:
         ran = f"The script ran {check.runs:,} times on copies. Nothing was changed."
@@ -161,7 +161,8 @@ def _explain_stop(run: Run, script: str, function: str, in_python: bool) -> Page
             parts.append(Part(lines=("If the new table is right:", *rows)))
     is_sure = run.broken or (run.check and run.check.verdict is Verdict.AFFECTED)
     style = "bold red" if is_sure else "bold yellow"
-    return Page(answer, style, (), (*parts, *_explain_earlier(run)))
+    lines, parts = _join_place((), parts)
+    return Page(answer, style, lines, (*parts, *_explain_earlier(run)))
 
 
 def _explain_problems(
@@ -185,22 +186,42 @@ def _explain_problems(
     if len(problems) == 1:
         answer = f"{start}: {texts[0]}{question}"
         lines = details[0]
-        if error and not problems[0].lines:
+        where = [row for row in lines if row.label == "Where"]
+        if error and not where:
             # What the script uses can be written in another place.
-            lines = (*(row for row in error if row.label == "Where"), *lines)
+            where = [row for row in error if row.label == "Where"]
+        if error and not problems[0].is_sure:
+            where.append(error[-1])
+        lines = (*where, *(row for row in lines if row.label != "Where"))
         parts = [Part(lines=lines)] if lines else []
     else:
         answer = f"{start}: there are {len(problems)} problems with {file}.{question}"
         parts = [
-            Part(lines=(f"{number}. {_start_sentence(text)}", *lines))
+            Part(f"{number}. {_start_sentence(text)}", lines)
             for number, (text, lines) in enumerate(
                 zip(texts, details, strict=True), start=1
             )
         ]
-    # If the cause is known, the sentence already explains the error.
-    if error and not any(problem.is_sure for problem in problems):
-        parts.append(Part(lines=error[-1:] if len(problems) == 1 else error))
+        # If the cause is known, the sentence already explains the error.
+        if error and not any(problem.is_sure for problem in problems):
+            parts.append(Part(lines=error))
     return answer, parts
+
+
+def _join_place(
+    lines: tuple[str | Row, ...], parts: list[Part]
+) -> tuple[tuple[str | Row, ...], list[Part]]:
+    """Put the place of the only problem next to its sentence, and not after a space."""
+    if not parts or parts[0].title:
+        return lines, parts
+    first, *others = parts
+    place = [
+        row
+        for row in first.lines
+        if isinstance(row, Row) and row.label in ("Where", "Error")
+    ]
+    rest = tuple(row for row in first.lines if row not in place)
+    return (*lines, *place), [*([Part(lines=rest)] if rest else []), *others]
 
 
 def _pick_problems(check: Check, can_review: bool = False) -> list[Finding]:

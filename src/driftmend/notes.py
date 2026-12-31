@@ -45,7 +45,7 @@ class Page:
     answer: str
     style: str
     # What to know with the answer, such as which table is there now.
-    lines: tuple[str, ...] = ()
+    lines: tuple[str | Row, ...] = ()
     parts: tuple[Part, ...] = ()
 
 

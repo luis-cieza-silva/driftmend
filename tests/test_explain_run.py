@@ -42,8 +42,8 @@ def test_a_stop_says_what_happened_and_what_to_do():
         == """
 table.csv was not updated: in february.xlsx, \
 the column "Product" is now called "Products".
-
   Where:    transform.py, lines 6 and 7
+
   Fix:      add --fix to the command
 
 """
@@ -75,8 +75,9 @@ def test_several_problems_have_a_number_and_what_is_sure_goes_first():
     text = show(explain_run(replace(STOPPED, check=check), "clean()", "etl.py"))
 
     assert "there are 2 problems with february.xlsx" in text
-    assert '  1. The column "Product" is now called "Products".\n  Where:  ' in text
-    assert '  2. "Store" has other texts. It may not matter.' in text
+    assert '\n1. The column "Product" is now called "Products".\n  Where:  ' in text
+    assert "\n\n  Fix:      df = df.rename(" in text
+    assert '\n2. "Store" has other texts. It may not matter.' in text
 
 
 def test_an_effect_that_repeats_the_cause_is_not_said():
