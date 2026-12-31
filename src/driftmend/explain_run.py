@@ -212,20 +212,12 @@ def _tell_stop(run: Run, who: str) -> tuple[str, str]:
 
 
 def _tell_state(run: Run) -> tuple[str, ...]:
-    """Say which table is there now, and with what the file was compared."""
+    """Say what else to know with the answer. Why it stopped has its own parts."""
     lines = []
     if run.outcome is Outcome.UNDONE:
         lines.append(f"It does not work with {run.file} any more.")
         lines.append("The tables that were delivered stay as they are.")
-    if run.outcome is Outcome.STOPPED:
-        if last := run.last_delivery:
-            # The same file can have new data each time.
-            name = f"{last.file}, of " if last.file != run.file else ""
-            text = f"It still has the data of {name}{last.when[:10]}."
-            if last.stops > 1:
-                text += f" It stopped {last.stops} times since then."
-            lines.append(text)
-    elif run.compared_with not in ("", run.file):
+    if run.outcome is not Outcome.STOPPED and run.compared_with not in ("", run.file):
         lines.append(f"{run.file} was compared with {run.compared_with}.")
     if run.check and run.check.problem:
         lines.append(run.check.problem)

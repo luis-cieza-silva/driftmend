@@ -41,7 +41,6 @@ def test_a_stop_says_what_happened_and_what_to_do():
         show(explain_run(STOPPED))
         == """
 table.csv was not updated: the script fails with february.xlsx
-  It still has the data of january.xlsx, of 2026-12-30.
 
 What changed in the Excel file
   The column "Product" is now called "Products".
@@ -162,7 +161,6 @@ def test_what_else_a_run_can_say():
         "The script made the table of 2 earlier files",
         "2019.xlsx: it has no table",
         "It was not repaired. It has two sheets.",
-        "It stopped 3 times since then.",
     ):
         assert part in text
 
@@ -289,13 +287,10 @@ def test_from_python_the_repair_is_asked_for_in_python():
 
 
 def test_the_same_file_with_new_data():
-    last = LastDelivery("sales.xlsx", "2026-12-30T10:00:00", 1)
-    run = replace(
-        STOPPED, file="sales.xlsx", compared_with="sales.xlsx", last_delivery=last
-    )
-
-    assert "It still has the data of 2026-12-30." in show(explain_run(run))
+    run = replace(STOPPED, file="sales.xlsx", compared_with="sales.xlsx")
     done = replace(run, outcome=Outcome.DELIVERED, check=None, rows=8)
+
+    assert "table.csv was not updated: " in show(explain_run(run))
     assert "compared" not in show(explain_run(done))
 
 

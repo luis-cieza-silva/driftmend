@@ -6,6 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The message has always the same parts: what changed in the Excel file, how it affects your script and how to fix it. It also makes sense if the same file has new data.
 - `run` only says what affects your script. The other changes are in `drm check`, `--ai` and `--json`.
+- When it stops, it only says that the table was not updated or not created. How old the last table is stays in `--ai` and `--json`.
 
 ## [0.3.0] - 2026-12-31
 

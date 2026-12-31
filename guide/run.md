@@ -16,7 +16,6 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 
 ```
 table.csv was not updated: the script gives a wrong table with 2024.xlsx
-  It still has the data of 2023.xlsx, of 2024-03-05.
 
 What changed in the Excel file
   "Total" moved from B to C, and the script now takes "Store".
@@ -35,7 +34,7 @@ If you think that the new table is right
       drm accept transform.py
 ```
 
-- **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
+- **If it stops, the table stays as it was.** With `--ai` or `--json`, it also says from which file it was delivered, on which day, and how many times it stopped since then.
 - **The first table is the base.** Review it, because the next files are compared with that one.
 - **`drm accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
