@@ -2,12 +2,13 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
-## [Unreleased]
+## [0.3.0] - 2026-12-31
 
 - When `run` or `check` stop, the message says what changed, where your code uses it and how to fix it, in that order. The error of Python goes at the end. `--ai` and `--json` do not change (#203).
 - The code, the paths and the commands of the message are never cut, so they can be copied. The line to rename a column also has the spaces that nobody sees.
 - It says that a table was not created if it did not exist, and that you have to review the new one if it can be right.
 - From Python, `print(result)` says to use `fix=True` and `.accept()`, and not the options of the terminal.
+- The README is a short quickstart, with drawings and code that runs as it is pasted. The rules for AI agents and how to update are in the guide (#202).
 
 ## [0.2.0] - 2026-12-30
 

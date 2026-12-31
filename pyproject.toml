@@ -1,6 +1,6 @@
 [project]
 name = "driftmend"
-version = "0.2.0"
+version = "0.3.0"
 description = "Finds what changed in the Excel files that your scripts read, and repairs the scripts"
 keywords = ["excel", "xlsx", "xls", "pandas", "data quality", "schema drift"]
 readme = "README.md"
