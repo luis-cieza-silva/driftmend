@@ -2,6 +2,11 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
+## [Unreleased]
+
+- The message has always the same parts: what changed in the Excel file, how it affects your script and how to fix it. It also makes sense if the same file has new data.
+- `run` only says what affects your script. The other changes are in `drm check`, `--ai` and `--json`.
+
 ## [0.3.0] - 2026-12-31
 
 - When `run` or `check` stop, the message says what changed, where your code uses it and how to fix it, in that order. The error of Python goes at the end. `--ai` and `--json` do not change (#203).

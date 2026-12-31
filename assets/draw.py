@@ -61,12 +61,13 @@ TEXTS = {
 
 MESSAGE = """{table} was not created: {function} fails with {after}
 
-What changed from {before} to {after}
+What changed in the Excel file
   The column "{old}" is now called "{new}".
-  8 of its 8 texts are the same.
+  Its 8 texts are the same as before.
 
-Where your code uses it
-  quickstart.py, line 15
+How it affects your script
+  {function} looks for the old name (quickstart.py, line 15).
+  Python error (quickstart.py, line 15): KeyError: ['{old}'] not in index
 
 How to fix it
   If it is the same data, add this line after you read the file:

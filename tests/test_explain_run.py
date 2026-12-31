@@ -43,19 +43,17 @@ def test_a_stop_says_what_happened_and_what_to_do():
 table.csv was not updated: the script fails with february.xlsx
   It still has the data of january.xlsx, of 2026-12-30.
 
-What changed from january.xlsx to february.xlsx
+What changed in the Excel file
   The column "Product" is now called "Products".
-  8 of its 8 texts are the same.
+  Its 8 texts are the same as before.
 
-Where your code uses it
-  transform.py, lines 6 and 7
+How it affects your script
+  The script looks for the old name (transform.py, lines 6 and 7).
+  Python error (transform.py, line 6): KeyError: ['Product'] not in index
 
 What to do now
   To repair the script, add --fix to the command.
   To repair it by hand, correct the script and run it again.
-
-Python error
-  KeyError: ['Product'] not in index (transform.py, line 6)
 
 """
     )
@@ -80,7 +78,7 @@ def test_a_doubt_is_not_said_as_a_fact():
     text = show(explain_run(replace(STOPPED, check=check)))
 
     assert "not updated: the table of february.xlsx may be wrong" in text
-    assert "2 things. Review each one." in text
+    assert "  1. The column " in text and '  2. "Store" has' in text
     assert text.index("Products") < text.index("Store")
     assert "It may not matter." in text
 
@@ -89,13 +87,14 @@ def test_the_cause_goes_before_its_effect():
     effect = Finding(Kind.TABLE, "The table has a new column.")
     check = Check(Verdict.AFFECTED, [DOUBT, effect, RENAMED])
 
-    titles = [part.title for part in explain_check(check, "t.py", "a.xlsx").parts]
+    changed, affects = explain_check(check, "t.py", "a.xlsx").parts[:2]
 
-    assert titles[1:4] == [
+    assert changed.lines == (
         '1. The column "Product" is now called "Products".',
-        "2. The table has a new column.",
-        '3. "Store" has other texts.',
-    ]
+        "Its 8 texts are the same as before.",
+        '2. "Store" has other texts.',
+    )
+    assert affects.lines[-1] == "The table has a new column."
 
 
 def test_a_question_has_its_command():
@@ -123,7 +122,7 @@ def test_a_repair_only_says_what_changed():
     text = show(explain_run(run))
 
     assert "Script repaired, and table.csv is ready: 8 rows of february.xlsx" in text
-    assert "What changed in february.xlsx" in text
+    assert "What changed in the Excel file" in text
     assert "KeyError" not in text and "to review" not in text
     assert "drm undo transform.py" in text
 
@@ -173,7 +172,11 @@ def test_every_kind_of_finding_is_explained():
         finding = Finding(kind, "Something.")
         page = explain_check(Check(Verdict.AFFECTED, [finding]), "t.py", "a.xlsx")
         titles = [part.title for part in page.parts]
-        assert titles[:2] == ["What changed in a.xlsx", "How to fix it"], kind
+        assert titles[:3] == [
+            "What changed in the Excel file",
+            "How it affects your script",
+            "How to fix it",
+        ], kind
         assert all(part.lines for part in page.parts), kind
 
 
@@ -283,3 +286,21 @@ def test_from_python_the_repair_is_asked_for_in_python():
 
     assert "add fix=True to driftmend.run" in text
     assert "--fix" not in text
+
+
+def test_the_same_file_with_new_data():
+    last = LastDelivery("sales.xlsx", "2026-12-30T10:00:00", 1)
+    run = replace(
+        STOPPED, file="sales.xlsx", compared_with="sales.xlsx", last_delivery=last
+    )
+
+    assert "It still has the data of 2026-12-30." in show(explain_run(run))
+    done = replace(run, outcome=Outcome.DELIVERED, check=None, rows=8)
+    assert "compared" not in show(explain_run(done))
+
+
+def test_run_does_not_say_what_does_not_affect_the_script():
+    check = replace(FAILS, harmless=['"Store" is gone: the script does not use it.'])
+
+    assert "Store" not in show(explain_run(replace(STOPPED, check=check)))
+    assert "Store" in show(explain_check(check, "t.py", "a.xlsx"))

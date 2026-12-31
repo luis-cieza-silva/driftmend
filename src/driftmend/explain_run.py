@@ -1,7 +1,8 @@
 """Explain to a person what `check` and `run` found.
 
-First the answer, and then what changed, where the script uses it and how to fix it. The
-error of Python goes at the end. AI agents get `check_view` and `run_view`.
+First the answer, and then always the same: what changed, how it affects the script and
+how to fix it. It is the same for a new file and for a file that has new data. AI agents
+get `check_view` and `run_view`.
 """
 
 import json
@@ -33,17 +34,20 @@ class _Words:
     to_do: str
 
 
+_CHANGED = "What changed in the Excel file"
+_AFFECTS = "How it affects your script"
+
 _WORDS = {
     Kind.SHEET: _Words(
-        "",
+        "The script looks for a sheet that is not there any more.",
         "Use the sheet that has the data now.",
     ),
     Kind.NAME: _Words(
-        "",
+        "The script looks for the old name.",
         "If it is the same data, use the new name.",
     ),
     Kind.GONE: _Words(
-        "",
+        "The script needs that column.",
         "See if the data is in another column, or if the script can work without it.",
     ),
     Kind.PLACE: _Words(
@@ -52,7 +56,7 @@ _WORDS = {
     ),
     Kind.CONTENT: _Words(
         "The script runs without an error, but it may be other data.",
-        "Compare that column in the two files.",
+        "Compare that column with the one of before.",
     ),
     Kind.PERIOD: _Words(
         "The script looks for a year or a month, and the file has others now.",
@@ -64,7 +68,7 @@ _WORDS = {
     ),
     Kind.LETTERS: _Words(
         "The script does not find a text if its letters are damaged.",
-        "Compare that text in the two files.",
+        "Compare that text with the one of before.",
     ),
     Kind.TEXT: _Words(
         "The script does not read them as numbers.",
@@ -79,7 +83,7 @@ _WORDS = {
         "If it is the same data, the script can keep the old name in the table.",
     ),
     Kind.TABLE: _Words(
-        "",
+        "The table is not like the last one.",
         "Compare the new table with the last one.",
     ),
     Kind.LIMIT: _Words(
@@ -91,11 +95,11 @@ _WORDS = {
 
 def explain_check(check: Check, script: str, file: str) -> Page:
     """Return the page of `check`."""
-    parts = _explain_findings(check, script, f"What changed in {file}")
+    parts = _explain_findings(check, script)
     if check.is_clear:
         lines = ("driftmend can repair the script: use drm run with --fix.",)
         parts.append(Part("How to fix it", lines))
-    parts += _explain_rest(check, script)
+    parts += _explain_harmless(check)
     if not check.problem:
         ran = f"The script ran {check.runs:,} times on copies. Nothing was changed."
         parts.append(Part(lines=(ran,), style="dim"))
@@ -135,12 +139,10 @@ def explain_run(
         # It is already solved, so only what was different matters.
         lines = tuple(_tell_change(finding)[0] for finding in run.check.findings)
         if lines:
-            parts.append(Part(f"What changed in {run.file}", lines))
+            parts.append(Part(_CHANGED, lines))
     elif run.check:
-        title = f"What changed in {run.file}"
-        if run.compared_with:
-            title = f"What changed from {run.compared_with} to {run.file}"
-        parts += _explain_findings(run.check, script, title, function)
+        # What does not affect the script is only in `check` and for AI agents.
+        parts += _explain_findings(run.check, script, function)
     if run.left_out_index and run.outcome in (Outcome.FIRST, Outcome.ACCEPTED):
         some = ", ".join(map(str, run.left_out_index))
         text = f"The names of the rows ({some}...) are not saved in the table."
@@ -153,8 +155,6 @@ def explain_run(
         parts += _tell_how_to_continue(run, script, function, in_python)
     elif lines := _tell_what_is_next(run):
         parts.append(Part(lines=lines))
-    if run.check and run.outcome not in (Outcome.REPAIRED, Outcome.ACCEPTED):
-        parts += _explain_rest(run.check, script)
     return Page(answer, style, _tell_state(run), tuple(parts))
 
 
@@ -219,87 +219,111 @@ def _tell_state(run: Run) -> tuple[str, ...]:
         lines.append("The tables that were delivered stay as they are.")
     if run.outcome is Outcome.STOPPED:
         if last := run.last_delivery:
-            text = f"It still has the data of {last.file}, of {last.when[:10]}."
+            # The same file can have new data each time.
+            name = f"{last.file}, of " if last.file != run.file else ""
+            text = f"It still has the data of {name}{last.when[:10]}."
             if last.stops > 1:
                 text += f" It stopped {last.stops} times since then."
             lines.append(text)
-    elif run.compared_with:
+    elif run.compared_with not in ("", run.file):
         lines.append(f"{run.file} was compared with {run.compared_with}.")
     if run.check and run.check.problem:
         lines.append(run.check.problem)
     return tuple(lines)
 
 
-def _explain_findings(
-    check: Check, script: str, title: str, function: str = ""
-) -> list[Part]:
-    """Say what changed, where it is used and how to fix it."""
-    # First what is sure, and the cause before what it does to the table.
-    findings = sorted(
-        check.findings, key=lambda found: (not found.is_sure, found.kind is Kind.TABLE)
-    )
-    if not findings:
-        if not check.error:
+def _explain_findings(check: Check, script: str, function: str = "") -> list[Part]:
+    """Say what changed, how it affects the script and how to fix it."""
+    error = _tell_python_error(check, script)
+    if not check.findings:
+        if not error:
             return []
         text = "Nothing in its columns or its sheets explains the error."
-        return [Part(title, (text,))]
-    if len(findings) == 1:
-        [finding] = findings
-        parts = [Part(title, _tell_change(finding))]
-        if where := _tell_where(finding, script):
-            parts.append(Part("Where your code uses it", (where,)))
-        fix = _tell_fix(finding, function)
-        if fix and (function or not check.is_clear):
-            parts.append(Part("How to fix it", fix))
-        return parts
-    parts = [Part(title, (f"{len(findings)} things. Review each one.",))]
-    for number, finding in enumerate(findings, start=1):
-        first, *more = _tell_change(finding)
-        lines: list[str | Code] = [*more]
-        if where := _tell_where(finding, script):
-            lines.append(f"Where: {where}")
-        if not check.is_clear or function:
-            lines += _tell_fix(finding, function)
-        parts.append(Part(f"{number}. {first}", tuple(lines)))
+        return [Part(_CHANGED, (text,)), Part(_AFFECTS, error)]
+    # First what is sure. What is different in the table is an effect of the others.
+    findings = sorted(check.findings, key=lambda found: not found.is_sure)
+    causes = [found for found in findings if found.kind is not Kind.TABLE]
+    effects = [found for found in findings if found.kind is Kind.TABLE]
+    if not causes:
+        causes, effects = effects, []
+    in_table = [line for found in effects for line in _tell_change(found)]
+    parts = [
+        Part(_CHANGED, _number([_tell_change(found) for found in causes])),
+        Part(
+            _AFFECTS,
+            (
+                *_number([(_tell_effect(f, script, function),) for f in causes]),
+                *in_table,
+                *error,
+            ),
+        ),
+    ]
+    if function or not check.is_clear:
+        fixes = _number([_tell_fix(found, function) for found in causes])
+        if function and not all(map(_write_rename, causes)):
+            # The line that is given already works with them.
+            text = f"After that, {function} must still work with the earlier files."
+            fixes = (*fixes, text)
+        if fixes:
+            parts.append(Part("How to fix it", fixes))
     return parts
 
 
-def _explain_rest(check: Check, script: str) -> list[Part]:
-    """Return what is only useful for who wants to know more."""
-    parts = []
-    if error := check.error:
-        where = f" ({script}, line {error.line})" if error.line else ""
-        parts.append(Part("Python error", (f"{_tell_error(error)}{where}",)))
-    if check.harmless:
-        lines = check.harmless[:_MAX_HARMLESS]
-        if (more := len(check.harmless) - _MAX_HARMLESS) > 0:
-            lines.append(f"And {more:,} more. Use --json to see them.")
-        parts.append(Part("It also changed, and does not affect it", tuple(lines)))
-    return parts
+def _number(items: Sequence[tuple[str | Code, ...]]) -> tuple[str | Code, ...]:
+    """Join the lines of each item, with its number if there are several."""
+    if len(items) == 1:
+        return items[0]
+    lines: list[str | Code] = []
+    for number, item in enumerate(items, start=1):
+        if item:
+            lines += [f"{number}. {item[0]}", *item[1:]]
+    return tuple(lines)
+
+
+def _explain_harmless(check: Check) -> list[Part]:
+    if not check.harmless:
+        return []
+    lines = check.harmless[:_MAX_HARMLESS]
+    if (more := len(check.harmless) - _MAX_HARMLESS) > 0:
+        lines.append(f"And {more:,} more. Use --json to see them.")
+    return [Part("It also changed, and does not affect it", tuple(lines))]
 
 
 def _tell_change(finding: Finding) -> tuple[str, ...]:
-    """Say what changed, and why it matters if that is not evident."""
     # The advice has its own part.
     text = finding.text.removesuffix(_DOUBT)
     is_doubt = text != finding.text
-    lines = [text if text.endswith((".", "?", ")")) else f"{text}."]
     if finding.kind is Kind.NAME and (found := _RENAMED.fullmatch(text)):
         how = "may now be called" if is_doubt else "is now called"
         lines = [f'The column "{found[1]}" {how} "{found[2]}".']
         if found[3]:
-            lines.append(f"{found[3]} of its {found[4]} texts are the same.")
-    why = _WORDS[finding.kind].why
+            some = "Its" if found[3] == found[4] else f"{found[3]} of its"
+            lines.append(f"{some} {found[4]} texts are the same as before.")
+        return tuple(lines)
+    if finding.kind is Kind.GONE and text.startswith('"'):
+        text = f"The column {text}"
+    return (text if text.endswith((".", "?", ")")) else f"{text}.",)
+
+
+def _tell_effect(finding: Finding, script: str, function: str) -> str:
+    """Say why it matters, and in which lines."""
+    text = _WORDS[finding.kind].why
+    if function:
+        text = text.replace("The script", function)
+    if finding.lines:
+        lines = join_words([str(line) for line in finding.lines])
+        noun = "line" if len(finding.lines) == 1 else "lines"
+        text = f"{text.removesuffix('.')} ({script}, {noun} {lines})."
     if not finding.is_sure and finding.kind is not Kind.LIMIT:
-        why = f"It may not matter. {why}".strip()
-    return (*lines, why) if why else tuple(lines)
+        text = f"It may not matter. {text}"
+    return text
 
 
-def _tell_where(finding: Finding, script: str) -> str:
-    if not finding.lines:
-        return ""
-    lines = join_words([str(line) for line in finding.lines])
-    return f"{script}, {'line' if len(finding.lines) == 1 else 'lines'} {lines}"
+def _tell_python_error(check: Check, script: str) -> tuple[str, ...]:
+    if not (error := check.error):
+        return ()
+    where = f" ({script}, line {error.line})" if error.line else ""
+    return (f"Python error{where}: {_tell_error(error)}",)
 
 
 def _tell_fix(finding: Finding, function: str) -> tuple[str | Code, ...]:
@@ -400,11 +424,6 @@ def _tell_how_to_continue(
     parts = []
     lines: list[str | Code] = []
     if function:
-        findings = run.check.findings if run.check else []
-        # With the line that is given, it also works with the earlier files.
-        if not findings or not all(map(_write_rename, findings)):
-            text = f"After the change, {function} must still work with earlier files."
-            parts.append(Part("What to do now", (text,)))
         if run.guesses or run.can_be_repaired:
             text = (
                 "It can make the change for you if the function is called transform "

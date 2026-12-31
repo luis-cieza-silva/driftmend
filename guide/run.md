@@ -18,12 +18,11 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 table.csv was not updated: the script gives a wrong table with 2024.xlsx
   It still has the data of 2023.xlsx, of 2024-03-05.
 
-What changed from 2023.xlsx to 2024.xlsx
+What changed in the Excel file
   "Total" moved from B to C, and the script now takes "Store".
-  The script would take another column in its place.
 
-Where your code uses it
-  transform.py, line 7
+How it affects your script
+  The script would take another column in its place (transform.py, line 7).
 
 What to do now
   To repair the script, add --fix to the command.

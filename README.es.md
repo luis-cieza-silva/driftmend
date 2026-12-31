@@ -91,7 +91,7 @@ else:
     print(resultado)  # qué cambió y cómo corregirlo
 ```
 
-La primera vez, usa un Excel con el que tu script ya genera una tabla correcta, y revísala: drm comparará con él los siguientes. Después, cambia `file` y `out` con cada Excel nuevo.
+La primera vez, usa un Excel con el que tu script ya genera una tabla correcta, y revísala: drm comparará con él los siguientes. Después, ejecútalo otra vez con cada Excel nuevo. Si el archivo siempre tiene el mismo nombre, no tienes que cambiar nada.
 
 ## Antes de usarlo
 

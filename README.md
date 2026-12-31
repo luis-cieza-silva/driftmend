@@ -91,7 +91,7 @@ else:
     print(result)  # what changed and how to fix it
 ```
 
-The first time, use an Excel file with which your script already makes a correct table, and review it: drm compares the next files with it. After that, change `file` and `out` with each new Excel file.
+The first time, use an Excel file with which your script already makes a correct table, and review it: drm compares the next files with it. After that, run it again with each new Excel file. If the file always has the same name, you do not have to change anything.
 
 ## Before you use it
 
