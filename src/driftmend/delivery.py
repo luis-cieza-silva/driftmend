@@ -132,6 +132,7 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
         script_hash=data["script_hash"],
         folder=str(state.folder),
     )
+    run.is_new_table = not out.exists()
     write_whole(out, table)
     _save(state, run)
     state.clear_pending()
@@ -265,6 +266,7 @@ class _Runner:
         else:
             # Nobody reviewed it, so the next files are not compared with it.
             run.outcome = Outcome.WITH_DOUBTS
+        run.is_new_table = not Path(run.out).exists()
         write_whole(Path(run.out), table)
         self._state.clear_pending()
 
@@ -359,6 +361,7 @@ class _Runner:
             ],
         )
         run.rows, run.has_table, run.is_new_form = _count_rows(table), True, True
+        run.is_new_table = not Path(run.out).exists()
         write_whole(Path(run.out), table)
         self._state.clear_pending()
 

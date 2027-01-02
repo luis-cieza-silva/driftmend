@@ -5,26 +5,30 @@
 You do not need the terminal. Give driftmend your function, the new Excel file and where to save the table:
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
+# 1. Your function: it takes an Excel file and returns a table.
 def clean(path):
-    df = pd.read_excel(path, sheet_name="Sales")
-    return df[["Product", "Total"]]
+    df = pd.read_excel(path, sheet_name="Sales")  # opens the sheet "Sales"
+    return df[["Product", "Total"]]  # keeps two columns
 
 
-result = driftmend.run(clean, file="february.xlsx", out="table.csv")
+# 2. drm runs your function and checks the result.
+result = drm.run(clean, file="february.xlsx", out="table.csv")
 
+# 3. Use the table only if drm created it.
 if result.ok:
     print(result.table)
 else:
-    print(result)
+    print(result)  # what changed and how to fix it
 ```
 
 - **`result.ok`** says if the table can be trusted.
 - **`result.table`** is that table, a DataFrame. If it stopped, there is no table, and using it is an error.
 - **`print(result)`** says what changed, in which line of your code, and what to do.
+- **`out`** is the path where the table is saved, and you choose it. With only a name, such as `table.csv`, it is saved in the folder from which you run the script. Another folder has to exist: `out="output/table.csv"`.
 - **`table.csv`** changes only if the table can be trusted. If not, it still has the last good one.
 
 The first time there is nothing to compare with, so review that table: the next files are compared with it.
@@ -53,11 +57,11 @@ If you can choose, save it in its own `.py` file and call it `transform`. It is 
 | Your code | What to do |
 |---|---|
 | A function with another name | Nothing. Give it as it is |
-| A cell of Colab or Jupyter | Define the function in a cell, and use `driftmend.run` in another one |
+| A cell of Colab or Jupyter | Define the function in a cell, and use `drm.run` in another one |
 | Lines without a function | Put `def clean(path):` above them, indent them, use `path` in `read_excel` and end with `return df` |
 | A function that also loads the database | Divide it in two: one that returns the table and one that loads it |
 | A function that takes a DataFrame | Write another one that reads the file and calls it (below) |
-| A `.py` file with `transform(path)` | Give its path: `driftmend.run("transform.py", file=..., out=...)` |
+| A `.py` file with `transform(path)` | Give its path: `drm.run("transform.py", file=..., out=...)` |
 | Code that is not Python, such as R or SQL | It cannot be used with `run`. `drm compare` still says what changed in the Excel files |
 
 For example, with lines without a function:
@@ -69,17 +73,18 @@ df = df[["Product", "Total"]]
 
 
 # After
-def clean(path):
+def clean(path):  # the path comes from outside
     df = pd.read_excel(path, sheet_name="Sales")
     df = df[["Product", "Total"]]
-    return df
+    return df  # returns the table
 ```
 
 And with a function that takes a DataFrame:
 
 ```python
 def clean(path):
-    return my_function(pd.read_excel(path, sheet_name="Sales"))
+    df = pd.read_excel(path, sheet_name="Sales")  # reads the file here
+    return my_function(df)  # and gives the DataFrame to your function
 ```
 
 ## What the function can use from outside
@@ -92,20 +97,24 @@ Your imports, your other functions, and plain values, such as `TAX = 1.18` or a 
 import sqlite3
 import sys
 
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
+# 1. Takes the Excel file and returns the table. It does not load anything.
 def clean(path):
     df = pd.read_excel(path, sheet_name="Sales")
     return df[["Product", "Total"]]
 
 
-result = driftmend.run(clean, file=sys.argv[1], out="table.csv")
+# 2. The path of the Excel file comes from the command line.
+result = drm.run(clean, file=sys.argv[1], out="table.csv")
 
+# 3. If drm did not create the table, the program ends here.
 if not result.ok:
     sys.exit(str(result))  # it says why, and ends with an error
 
+# 4. Loads the table that was checked.
 with sqlite3.connect("store.db") as database:
     result.table.to_sql("sales", database, if_exists="replace", index=False)
 ```

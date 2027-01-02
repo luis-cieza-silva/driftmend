@@ -2,6 +2,14 @@
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Until version 1.0, the commands can change.
 
+## [Unreleased]
+
+- The message is one sentence with the problem, and under it where it is and the line or the command that fixes it, if it is known. It also makes sense if the same file has new data. The error of Python is only said if the cause is not known.
+- `run` only says what affects your script. The other changes are in `drm check`, `--ai` and `--json`.
+- When it stops, it only says that the table was not updated or not created. How old the last table is stays in `--ai` and `--json`.
+- When it works, the message says if the table was created or updated, and not that it is ready. `--json` has it in `is_new_table`.
+- The examples use `import driftmend as drm`, and the messages say `drm.run`. `import driftmend` works as before.
+
 ## [0.3.0] - 2026-12-31
 
 - When `run` or `check` stop, the message says what changed, where your code uses it and how to fix it, in that order. The error of Python goes at the end. `--ai` and `--json` do not change (#203).

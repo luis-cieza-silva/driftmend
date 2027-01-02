@@ -19,20 +19,10 @@ def transform(path):
 ```
 
 ```
-group.py fails with february.xlsx
+group.py fails: in february.xlsx, the column "Product" is now called "Products".
+  Where:    group.py, lines 6 and 7
 
-What changed in february.xlsx
-  The column "Product" is now called "Products".
-  8 of its 8 texts are the same.
-
-Where your code uses it
-  group.py, lines 6 and 7
-
-How to fix it
-  driftmend can repair the script: use drm run with --fix.
-
-Python error
-  KeyError: ['Product'] not in index (group.py, line 6)
+  Fix:      drm run with --fix
 
 It also changed, and does not affect it
   "Total" moved from C to D: the script looks for it by its name.

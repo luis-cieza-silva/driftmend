@@ -57,6 +57,8 @@ class Run:
     earlier: int = 0
     rows: int | None = None
     is_new_form: bool = False
+    # There was no table in `out` before this run.
+    is_new_table: bool = False
     # The first values of the numbers of the rows, which are not in the table.
     left_out_index: tuple[int, ...] = ()
     # The newest of the files of before. The others were compared with it.

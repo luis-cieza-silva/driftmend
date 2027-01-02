@@ -1,7 +1,8 @@
 """Explain to a person what `check` and `run` found.
 
-First the answer, and then what changed, where the script uses it and how to fix it. The
-error of Python goes at the end. AI agents get `check_view` and `run_view`.
+One sentence with the problem, and under it where it is and how to fix it. The fix is
+only there if it is known. AI agents get all the detail, from `check_view` and
+`run_view`.
 """
 
 import json
@@ -9,108 +10,47 @@ import os
 import re
 import shlex
 from collections.abc import Sequence
-from dataclasses import dataclass
 
-from driftmend.check import Check, Finding, Kind, ScriptError, Verdict
-from driftmend.notes import Code, Page, Part, count, join_words
+from driftmend.check import Check, Finding, Guess, Kind, ScriptError, Verdict
+from driftmend.notes import Page, Part, Row, count, join_words
 from driftmend.outcome import BrokenExample, Outcome, Run
 
 # Without the names of a group of columns, which have another way to be changed.
 _RENAMED = re.compile(
-    r'"([^"›]+)" is now "([^"›]+)"(?: \(([\d,]+) of ([\d,]+) texts are the same\))?\.?'
+    r'"([^"›]+)" is now "([^"›]+)"(?: \([\d,]+ of [\d,]+ texts are the same\))?\.?'
 )
 # The marks that `form` puts in place of the characters that nobody sees.
 _MARKED = re.compile(r"\[(?:(space)|(\d+) spaces|(line break))\]")
+_QUOTED = re.compile(r'"[^"]*"')
+_FIGURES = re.compile(r'^In ("[^"]*"), ([\d,]+ figures?) (?:is|are) saved as text')
 # How `check` ends the text of a change that a person has to confirm.
 _DOUBT = " Check that it is the same data."
 # Changes without an effect that are shown. All of them are in the JSON.
 _MAX_HARMLESS = 8
 
 
-@dataclass(frozen=True, slots=True)
-class _Words:
-    why: str
-    to_do: str
-
-
-_WORDS = {
-    Kind.SHEET: _Words(
-        "",
-        "Use the sheet that has the data now.",
-    ),
-    Kind.NAME: _Words(
-        "",
-        "If it is the same data, use the new name.",
-    ),
-    Kind.GONE: _Words(
-        "",
-        "See if the data is in another column, or if the script can work without it.",
-    ),
-    Kind.PLACE: _Words(
-        "The script would take another column in its place.",
-        "Use the new place, or look for the column by its name.",
-    ),
-    Kind.CONTENT: _Words(
-        "The script runs without an error, but it may be other data.",
-        "Compare that column in the two files.",
-    ),
-    Kind.PERIOD: _Words(
-        "The script looks for a year or a month, and the file has others now.",
-        "Decide which one the script should take.",
-    ),
-    Kind.UNIT: _Words(
-        "The figures can be much bigger or smaller than before, without an error.",
-        "Convert the figures in the script, or start another table.",
-    ),
-    Kind.LETTERS: _Words(
-        "The script does not find a text if its letters are damaged.",
-        "Compare that text in the two files.",
-    ),
-    Kind.TEXT: _Words(
-        "The script does not read them as numbers.",
-        "Turn them into numbers in the script.",
-    ),
-    Kind.ROWS: _Words(
-        "If they are data, they are missing in the table.",
-        "Look at those rows in the Excel file.",
-    ),
-    Kind.TABLE_NAME: _Words(
-        "What uses the table may look for the old name.",
-        "If it is the same data, the script can keep the old name in the table.",
-    ),
-    Kind.TABLE: _Words(
-        "",
-        "Compare the new table with the last one.",
-    ),
-    Kind.LIMIT: _Words(
-        "driftmend could not check that part.",
-        "Review that part of the table yourself.",
-    ),
-}
-
-
 def explain_check(check: Check, script: str, file: str) -> Page:
     """Return the page of `check`."""
-    parts = _explain_findings(check, script, f"What changed in {file}")
-    if check.is_clear:
-        lines = ("driftmend can repair the script: use drm run with --fix.",)
-        parts.append(Part("How to fix it", lines))
-    parts += _explain_rest(check, script)
+    parts = []
+    lines = (check.problem,) if check.problem else ()
+    if check.problem:
+        answer, style = f"{script} could not be checked with {file}", "bold yellow"
+    elif check.verdict is Verdict.NOT_AFFECTED:
+        answer, style = f"{file} does not affect {script}", "bold green"
+    else:
+        start, style = f"{script} may give a wrong table", "bold yellow"
+        if check.verdict is Verdict.AFFECTED:
+            what = "fails" if check.error else "gives a wrong table"
+            start, style = f"{script} {what}", "bold red"
+        fix = "drm run with --fix" if check.is_clear else ""
+        rows = [Row("Fix", fix)] if fix else []
+        answer, parts = _explain_problems(check, start, file, "the script", script)
+        lines, parts = _join_place(lines, _add_rows(parts, rows))
+    parts += _explain_harmless(check)
     if not check.problem:
         ran = f"The script ran {check.runs:,} times on copies. Nothing was changed."
         parts.append(Part(lines=(ran,), style="dim"))
-    lines = (check.problem,) if check.problem else ()
-    if check.verdict is Verdict.NOT_AFFECTED:
-        return Page(
-            f"{file} does not affect {script}", "bold green", lines, tuple(parts)
-        )
-    if check.verdict is Verdict.AFFECTED:
-        what = "fails with" if check.error else "gives a wrong table with"
-        return Page(f"{script} {what} {file}", "bold red", lines, tuple(parts))
-    answer = f"{script} may give a wrong table with {file}: a person has to look at it"
-    if check.problem:
-        answer = f"{script} could not be checked with {file}"
-    return Page(answer, "bold yellow", lines, tuple(parts))
+    return Page(answer, style, lines, tuple(parts))
 
 
 def explain_run(
@@ -121,41 +61,35 @@ def explain_run(
     If the code is a function that is not in its own script, `function` is its name and
     `place` is where its lines are. With `in_python`, what to do is said for Python.
     """
-    who = function or "the script"
     script = place or os.path.basename(run.folder) or "the script"
-    answer, style = _answer(run, who)
-    parts = [*_explain_earlier(run)]
-    if run.broken:
-        text = f"{_capitalize(who)} has to work with the new file and the earlier ones."
-        lines = (*map(_tell_broken, run.broken), text)
-        parts.append(
-            Part(f"Earlier files that {who} does not work with any more", lines)
-        )
-    if run.check and run.outcome in (Outcome.REPAIRED, Outcome.ACCEPTED):
-        # It is already solved, so only what was different matters.
-        lines = tuple(_tell_change(finding)[0] for finding in run.check.findings)
-        if lines:
-            parts.append(Part(f"What changed in {run.file}", lines))
-    elif run.check:
-        title = f"What changed in {run.file}"
-        if run.compared_with:
-            title = f"What changed from {run.compared_with} to {run.file}"
-        parts += _explain_findings(run.check, script, title, function)
+    if run.outcome is Outcome.STOPPED:
+        return _explain_stop(run, script, function, in_python or bool(function))
+    answer, style = _answer(run)
+    lines = []
+    if run.outcome is Outcome.UNDONE:
+        lines.append(f"It does not work with {run.file} any more.")
+        lines.append("The tables that were delivered stay as they are.")
+    # The same file can have new data each time.
+    if run.compared_with not in ("", run.file):
+        lines.append(f"{run.file} was compared with {run.compared_with}.")
+    parts = _explain_earlier(run)
+    if run.check and run.outcome is not Outcome.DELIVERED and run.check.findings:
+        problems = [
+            _tell_problem(found, "", function or "the script")
+            for found in _pick_problems(run.check)
+        ]
+        parts.append(Part("What changed", tuple(map(_start_sentence, problems))))
     if run.left_out_index and run.outcome in (Outcome.FIRST, Outcome.ACCEPTED):
         some = ", ".join(map(str, run.left_out_index))
         text = f"The names of the rows ({some}...) are not saved in the table."
-        lines = (text, "If they are data, such as years, end with .reset_index().")
-        parts.append(Part("Check this", lines))
-    # With a function, the line to add already asks if it is the same data.
-    if run.guesses and not (function and _has_line_for_all(run)):
-        parts.append(_explain_guesses(run))
-    if run.outcome is Outcome.STOPPED:
-        parts += _tell_how_to_continue(run, script, function, in_python)
-    elif lines := _tell_what_is_next(run):
-        parts.append(Part(lines=lines))
-    if run.check and run.outcome not in (Outcome.REPAIRED, Outcome.ACCEPTED):
-        parts += _explain_rest(run.check, script)
-    return Page(answer, style, _tell_state(run), tuple(parts))
+        advice = "If they are data, such as years, end with .reset_index()."
+        parts.append(Part("Check this", (text, advice)))
+    if run.guesses:
+        title = "You confirmed that it is the same data"
+        parts.append(Part(title, tuple(map(_tell_guess, run.guesses))))
+    if next_lines := _tell_what_is_next(run):
+        parts.append(Part(lines=next_lines))
+    return Page(answer, style, tuple(lines), tuple(parts))
 
 
 def explain_history(records: Sequence[dict]) -> Page:
@@ -170,150 +104,274 @@ def explain_history(records: Sequence[dict]) -> Page:
     return Page(title, "bold", tuple(lines))
 
 
-def _answer(run: Run, who: str) -> tuple[str, str]:
-    out = _shorten(run.out)
-    rows = count(run.rows or 0, "row")
-    match run.outcome:
-        case Outcome.STOPPED:
-            return _tell_stop(run, who)
-        case Outcome.FIRST:
-            return f"{out} is ready: {rows} of {run.file}", "bold green"
-        case Outcome.WITH_DOUBTS:
-            text = f"{out} is ready, with doubts: {rows} of {run.file}"
-            return text, "bold yellow"
-        case Outcome.REPAIRED:
-            text = f"Script repaired, and {out} is ready: {rows} of {run.file}"
-            return text, "bold green"
-        case Outcome.ACCEPTED:
-            text = f"Accepted, and {out} is ready: {rows} of {run.file}"
-            return text, "bold green"
-        case Outcome.UNDONE:
-            return f"{run.changed[0]} is as it was before the repair", "bold green"
-    return f"{out} is ready: {rows} of {run.file}", "bold green"
-
-
-def _tell_stop(run: Run, who: str) -> tuple[str, str]:
-    is_there = run.last_delivery or os.path.exists(run.out)
-    start = f"{_shorten(run.out)} was not {'updated' if is_there else 'created'}"
-    if run.broken:
-        text = f"{who} does not work with an earlier file any more"
-        return f"{start}: {text}", "bold red"
-    if run.check and run.check.problem:
-        return f"{start}: {who} could not be checked with {run.file}", "bold yellow"
-    if run.check and run.check.verdict is Verdict.AFFECTED:
-        if run.check.error:
-            return f"{start}: {who} fails with {run.file}", "bold red"
-        sure = {finding.kind for finding in run.check.findings if finding.is_sure}
-        if run.has_table and sure <= {Kind.TABLE, Kind.GONE}:
-            # The table is another one, and only a person knows if it is right.
-            return f"{start}: review the new table first", "bold yellow"
-        return f"{start}: {who} gives a wrong table with {run.file}", "bold red"
-    return f"{start}: the table of {run.file} may be wrong", "bold yellow"
-
-
-def _tell_state(run: Run) -> tuple[str, ...]:
-    """Say which table is there now, and with what the file was compared."""
-    lines = []
+def _answer(run: Run) -> tuple[str, str]:
     if run.outcome is Outcome.UNDONE:
-        lines.append(f"It does not work with {run.file} any more.")
-        lines.append("The tables that were delivered stay as they are.")
-    if run.outcome is Outcome.STOPPED:
-        if last := run.last_delivery:
-            text = f"It still has the data of {last.file}, of {last.when[:10]}."
-            if last.stops > 1:
-                text += f" It stopped {last.stops} times since then."
-            lines.append(text)
-    elif run.compared_with:
-        lines.append(f"{run.file} was compared with {run.compared_with}.")
+        return f"{run.changed[0]} is as it was before the repair", "bold green"
+    done = f"{_shorten(run.out)} was {'created' if run.is_new_table else 'updated'}"
+    rows = f"{count(run.rows or 0, 'row')} of {run.file}"
+    match run.outcome:
+        case Outcome.WITH_DOUBTS:
+            return f"{done}, with doubts: {rows}", "bold yellow"
+        case Outcome.REPAIRED:
+            return f"Script repaired, and {done}: {rows}", "bold green"
+        case Outcome.ACCEPTED:
+            return f"Accepted, and {done}: {rows}", "bold green"
+    return f"{done}: {rows}", "bold green"
+
+
+def _explain_stop(run: Run, script: str, function: str, in_python: bool) -> Page:
+    who = function or "the script"
+    exists = run.last_delivery or os.path.exists(run.out)
+    start = f"{_shorten(run.out)} was not {'updated' if exists else 'created'}"
+    parts: list[Part] = []
+    can_review = run.has_table and not any(example.error for example in run.broken)
     if run.check and run.check.problem:
-        lines.append(run.check.problem)
-    return tuple(lines)
+        text = f"{start}: {who} could not be checked with {run.file}"
+        lines = (run.check.problem,)
+        return Page(text, "bold yellow", lines, tuple(_explain_earlier(run)))
+    if run.broken:
+        answer = f"{start}: {who} does not work with an earlier file any more"
+        parts.append(Part(lines=tuple(map(_tell_broken, run.broken))))
+    elif run.check:
+        answer, parts = _explain_problems(
+            run.check, start, run.file, who, script, function, can_review
+        )
+    else:
+        answer = f"{start}: the table of {run.file} may be wrong"
+    parts = _add_rows(parts, _list_actions(run, script, function, in_python))
+    notes = _tell_open_guesses(run, function)
+    if run.repair_problem:
+        notes.append(f"It was not repaired. {run.repair_problem}")
+    if notes:
+        parts.append(Part(lines=tuple(notes)))
+    if can_review:
+        table = f"{_shorten(run.folder)}/pending/table.csv"
+        accept = f"drm accept {shlex.quote(script)}"
+        if in_python:
+            accept = "result = result.accept()"
+        rows = (Row("Review", table), Row("Approve", accept))
+        if _is_question(run.check):
+            parts = _add_rows(parts, list(rows))
+        else:
+            parts.append(Part(lines=("If the new table is right:", *rows)))
+    is_sure = run.broken or (run.check and run.check.verdict is Verdict.AFFECTED)
+    style = "bold red" if is_sure else "bold yellow"
+    lines, parts = _join_place((), parts)
+    return Page(answer, style, lines, (*parts, *_explain_earlier(run)))
 
 
-def _explain_findings(
-    check: Check, script: str, title: str, function: str = ""
-) -> list[Part]:
-    """Say what changed, where it is used and how to fix it."""
-    # First what is sure, and the cause before what it does to the table.
-    findings = sorted(
-        check.findings, key=lambda found: (not found.is_sure, found.kind is Kind.TABLE)
-    )
-    if not findings:
-        if not check.error:
-            return []
-        text = "Nothing in its columns or its sheets explains the error."
-        return [Part(title, (text,))]
-    if len(findings) == 1:
-        [finding] = findings
-        parts = [Part(title, _tell_change(finding))]
-        if where := _tell_where(finding, script):
-            parts.append(Part("Where your code uses it", (where,)))
-        fix = _tell_fix(finding, function)
-        if fix and (function or not check.is_clear):
-            parts.append(Part("How to fix it", fix))
-        return parts
-    parts = [Part(title, (f"{len(findings)} things. Review each one.",))]
-    for number, finding in enumerate(findings, start=1):
-        first, *more = _tell_change(finding)
-        lines: list[str | Code] = [*more]
-        if where := _tell_where(finding, script):
-            lines.append(f"Where: {where}")
-        if not check.is_clear or function:
-            lines += _tell_fix(finding, function)
-        parts.append(Part(f"{number}. {first}", tuple(lines)))
-    return parts
+def _explain_problems(
+    check: Check,
+    start: str,
+    file: str,
+    who: str,
+    script: str,
+    function: str = "",
+    can_review: bool = False,
+) -> tuple[str, list[Part]]:
+    """Return the answer, and where each problem is and how to fix it."""
+    error = _show_error(check.error, script)
+    problems = _pick_problems(check, can_review)
+    if not problems:
+        return f"{start}: {who} fails with {file}", [Part(lines=error)]
+    name = file if len(problems) == 1 else ""
+    texts = [_tell_problem(problem, name, who) for problem in problems]
+    details = [_show_detail(problem, script, function) for problem in problems]
+    question = " Is the new table right?" if can_review and _is_question(check) else ""
+    if len(problems) == 1:
+        answer = f"{start}: {texts[0]}{question}"
+        lines = details[0]
+        where = [row for row in lines if row.label == "Where"]
+        if error and not where:
+            # What the script uses can be written in another place.
+            where = [row for row in error if row.label == "Where"]
+        if error and not problems[0].is_sure:
+            where.append(error[-1])
+        lines = (*where, *(row for row in lines if row.label != "Where"))
+        parts = [Part(lines=lines)] if lines else []
+    else:
+        answer = f"{start}: there are {len(problems)} problems with {file}.{question}"
+        parts = [
+            Part(f"{number}. {_start_sentence(text)}", lines)
+            for number, (text, lines) in enumerate(
+                zip(texts, details, strict=True), start=1
+            )
+        ]
+        # If the cause is known, the sentence already explains the error.
+        if error and not any(problem.is_sure for problem in problems):
+            parts.append(Part(lines=error))
+    return answer, parts
 
 
-def _explain_rest(check: Check, script: str) -> list[Part]:
-    """Return what is only useful for who wants to know more."""
-    parts = []
-    if error := check.error:
-        where = f" ({script}, line {error.line})" if error.line else ""
-        parts.append(Part("Python error", (f"{_tell_error(error)}{where}",)))
-    if check.harmless:
-        lines = check.harmless[:_MAX_HARMLESS]
-        if (more := len(check.harmless) - _MAX_HARMLESS) > 0:
-            lines.append(f"And {more:,} more. Use --json to see them.")
-        parts.append(Part("It also changed, and does not affect it", tuple(lines)))
-    return parts
+def _join_place(
+    lines: tuple[str | Row, ...], parts: list[Part]
+) -> tuple[tuple[str | Row, ...], list[Part]]:
+    """Put the place of the only problem next to its sentence, and not after a space."""
+    if not parts or parts[0].title:
+        return lines, parts
+    first, *others = parts
+    place = [
+        row
+        for row in first.lines
+        if isinstance(row, Row) and row.label in ("Where", "Error")
+    ]
+    rest = tuple(row for row in first.lines if row not in place)
+    return (*lines, *place), [*([Part(lines=rest)] if rest else []), *others]
 
 
-def _tell_change(finding: Finding) -> tuple[str, ...]:
-    """Say what changed, and why it matters if that is not evident."""
-    # The advice has its own part.
+def _pick_problems(check: Check, can_review: bool = False) -> list[Finding]:
+    """Return what to say, first what is sure, without what only repeats another one."""
+    findings = sorted(check.findings, key=lambda found: not found.is_sure)
+    problems = [found for found in findings if found.kind is not Kind.TABLE]
+    effects = [found for found in findings if found.kind is Kind.TABLE]
+    if can_review and effects and _is_question(check):
+        # The script works without what is gone, so only the new table matters.
+        problems = []
+    named = {name for found in problems for name in _QUOTED.findall(found.text)}
+    for found in effects:
+        names = set(_QUOTED.findall(found.text))
+        if not names or not names <= named:
+            problems.append(found)
+            named |= names
+    return problems
+
+
+def _is_question(check: Check | None) -> bool:
+    """Tell whether only a person can know if the new table is right."""
+    if not check or check.error or check.verdict is not Verdict.AFFECTED:
+        return False
+    sure = {found.kind for found in check.findings if found.is_sure}
+    return sure <= {Kind.TABLE, Kind.TABLE_NAME, Kind.GONE}
+
+
+def _tell_problem(finding: Finding, file: str, who: str) -> str:
+    """Say in one sentence what happened with the file. In a list, it has no name."""
     text = finding.text.removesuffix(_DOUBT)
-    is_doubt = text != finding.text
-    lines = [text if text.endswith((".", "?", ")")) else f"{text}."]
+    start = f"in {file}, " if file else ""
     if finding.kind is Kind.NAME and (found := _RENAMED.fullmatch(text)):
-        how = "may now be called" if is_doubt else "is now called"
-        lines = [f'The column "{found[1]}" {how} "{found[2]}".']
-        if found[3]:
-            lines.append(f"{found[3]} of its {found[4]} texts are the same.")
-    why = _WORDS[finding.kind].why
-    if not finding.is_sure and finding.kind is not Kind.LIMIT:
-        why = f"It may not matter. {why}".strip()
-    return (*lines, why) if why else tuple(lines)
+        how = "is now" if finding.is_clear else "may now be"
+        return f'{start}the column "{found[1]}" {how} called "{found[2]}".'
+    if found := re.fullmatch(r'(The sheet )?("[^"]*") is gone\.(.*)', text):
+        what = "sheet" if found[1] else "column"
+        if file:
+            return f"{file} no longer has the {what} {found[2]}.{found[3]}"
+        return f"the {what} {found[2]} is gone.{found[3]}"
+    if finding.kind is Kind.SHEET:
+        text = re.sub(
+            r'^The sheet ("[^"]*") is now', r"the sheet \1 is now called", text
+        )
+    if finding.kind is Kind.PLACE:
+        text = re.sub(r'^("[^"]*") moved from ', r"\1 moved from column ", text)
+    if finding.kind is Kind.TEXT:
+        text = _FIGURES.sub(r"the column \1 has \2 saved as text", text)
+    if finding.kind is Kind.TABLE:
+        text = text.removesuffix(", which it did not use before.")
+        text = text.replace('The script now uses "', 'The script now uses the column "')
+        text = re.sub(r"^The table of the script", "the new table", text)
+        start = ""
+    text = _name_script(text, who)
+    if text[:1].isupper() and not text.startswith(who):
+        text = text[0].lower() + text[1:]
+    text = text if text.endswith((".", "?")) else f"{text}."
+    doubt = "" if finding.is_sure else " It may not matter."
+    return f"{start}{text}{doubt}"
 
 
-def _tell_where(finding: Finding, script: str) -> str:
-    if not finding.lines:
-        return ""
-    lines = join_words([str(line) for line in finding.lines])
-    return f"{script}, {'line' if len(finding.lines) == 1 else 'lines'} {lines}"
+def _name_script(text: str, who: str) -> str:
+    """Put the name of the function in our words, and never in those of the file."""
+    parts = text.split('"')
+    parts[::2] = [
+        part.replace("The script", who).replace("the script", who)
+        for part in parts[::2]
+    ]
+    return '"'.join(parts)
 
 
-def _tell_fix(finding: Finding, function: str) -> tuple[str | Code, ...]:
-    if finding.kind is Kind.NAME and not function and finding.text.endswith(_DOUBT):
-        return ()  # The page asks if it is the same data, with the command to use.
+def _start_sentence(text: str) -> str:
+    """Use a capital letter, but not in the name of a function."""
+    is_name = re.match(r"[\w.]+\(", text)
+    return text if is_name else text[0].upper() + text[1:]
+
+
+def _show_detail(finding: Finding, script: str, function: str) -> tuple[Row, ...]:
+    rows = []
+    if finding.lines:
+        lines = join_words([str(line) for line in finding.lines])
+        noun = "line" if len(finding.lines) == 1 else "lines"
+        rows.append(Row("Where", f"{script}, {noun} {lines}"))
     if function and (code := _write_rename(finding)):
-        # With the new name only, it would not work with the earlier files.
-        text = "If it is the same data, add this line after you read the file:"
-        return (text, "", Code(code))
-    text = _WORDS[finding.kind].to_do
-    if function:
-        # This is only our text, and never the one of the file.
-        text = text.replace("the script", function)
-    return (text,)
+        rows.append(Row("Fix", code))
+    return tuple(rows)
+
+
+def _list_actions(run: Run, script: str, function: str, in_python: bool) -> list[Row]:
+    """Return how driftmend can repair a script that has its own file."""
+    if function or run.repair_problem and not run.guesses:
+        return []
+    if run.guesses:
+        where = " (in the terminal)" if in_python else ""
+        return [Row("Fix", f"drm confirm {shlex.quote(script)}{where}")]
+    if not run.can_be_repaired:
+        return []
+    how = "add fix=True to drm.run" if in_python else "add --fix to the command"
+    return [Row("Fix", how)]
+
+
+def _tell_open_guesses(run: Run, function: str) -> list[str]:
+    """Say what has to be confirmed, if no line of code says it."""
+    known = " ".join(
+        found.text
+        for found in (run.check.findings if run.check else [])
+        if function and _write_rename(found)
+    )
+    lines = []
+    for guess in run.guesses:
+        if f'"{guess.before}" is now' not in known:
+            lines.append(f"{_tell_guess(guess, 'may now be')}.")
+        if guess.same_name_letter:
+            letter = guess.same_name_letter
+            lines.append(f"Careful: the old name is now in column {letter}.")
+    if run.guesses or (function and _has_doubtful_fix(run.check)):
+        lines.append("Use the fix only if it is the same data.")
+    return lines
+
+
+def _has_doubtful_fix(check: Check | None) -> bool:
+    findings = check.findings if check else []
+    return any(_write_rename(f) and not f.is_clear for f in findings)
+
+
+def _tell_guess(guess: Guess, how: str = "is now") -> str:
+    return (
+        f'"{guess.before}" (column {guess.before_letter}) {how} '
+        f'"{guess.after}" (column {guess.after_letter})'
+    )
+
+
+def _add_rows(parts: list[Part], rows: list[Row]) -> list[Part]:
+    """Put them under the last ones, if there is only one problem."""
+    if not rows:
+        return parts
+    if len(parts) == 1:
+        [part] = parts
+        return [Part(part.title, (*part.lines, *rows))]
+    return [*parts, Part(lines=tuple(rows))]
+
+
+def _show_error(error: ScriptError | None, script: str) -> tuple[Row, ...]:
+    if not error:
+        return ()
+    where = (Row("Where", f"{script}, line {error.line}"),) if error.line else ()
+    return (*where, Row("Error", _tell_error(error)))
+
+
+def _explain_harmless(check: Check) -> list[Part]:
+    if not check.harmless:
+        return []
+    lines = check.harmless[:_MAX_HARMLESS]
+    if (more := len(check.harmless) - _MAX_HARMLESS) > 0:
+        lines.append(f"And {more:,} more. Use --json to see them.")
+    return [Part("It also changed, and does not affect it", tuple(lines))]
 
 
 def _write_rename(finding: Finding) -> str:
@@ -336,14 +394,6 @@ def _write_rename(finding: Finding) -> str:
     return f"df = df.rename(columns={{{new}: {old}}})"
 
 
-def _has_line_for_all(run: Run) -> bool:
-    findings = run.check.findings if run.check else []
-    lines = sum(bool(_write_rename(finding)) for finding in findings)
-    return lines >= len(run.guesses) and not any(
-        guess.same_name_letter for guess in run.guesses
-    )
-
-
 def _explain_earlier(run: Run) -> list[Part]:
     parts = []
     if run.earlier:
@@ -359,23 +409,7 @@ def _explain_earlier(run: Run) -> list[Part]:
     return parts
 
 
-def _explain_guesses(run: Run) -> Part:
-    is_done = run.outcome is Outcome.REPAIRED
-    lines = []
-    for guess in run.guesses:
-        lines.append(
-            f'"{guess.before}" (column {guess.before_letter}) '
-            f"{'is now' if is_done else 'may now be'} "
-            f'"{guess.after}" (column {guess.after_letter})'
-        )
-        if guess.same_name_letter and not is_done:
-            column = guess.same_name_letter
-            lines.append(f"Careful: the old name is now in column {column}.")
-    title = "You confirmed that it is the same data" if is_done else ""
-    return Part(title or "Is it the same data?", tuple(lines), style="bold yellow")
-
-
-def _tell_what_is_next(run: Run) -> tuple[str | Code, ...]:
+def _tell_what_is_next(run: Run) -> tuple[str | Row, ...]:
     """Say what to know after a table was delivered."""
     if run.outcome is Outcome.FIRST:
         return ("Review this table: the next files are compared with this one.",)
@@ -386,54 +420,9 @@ def _tell_what_is_next(run: Run) -> tuple[str | Code, ...]:
         return (
             f"{changed} now works with this file and also with the earlier ones.",
             f"Keep {forms} next to it: it has the names of each file.",
-            "To go back to the script before the repair, in the terminal:",
-            Code(f"drm undo {shlex.quote(changed)}"),
+            Row("Undo", f"drm undo {shlex.quote(changed)}"),
         )
     return ()
-
-
-def _tell_how_to_continue(
-    run: Run, script: str, function: str, in_python: bool
-) -> list[Part]:
-    in_python = in_python or bool(function)
-    name = shlex.quote(script)
-    parts = []
-    lines: list[str | Code] = []
-    if function:
-        findings = run.check.findings if run.check else []
-        # With the line that is given, it also works with the earlier files.
-        if not findings or not all(map(_write_rename, findings)):
-            text = f"After the change, {function} must still work with earlier files."
-            parts.append(Part("What to do now", (text,)))
-        if run.guesses or run.can_be_repaired:
-            text = (
-                "It can make the change for you if the function is called transform "
-                "and is in its own .py file."
-            )
-            parts.append(Part("Or let driftmend fix it", (text,)))
-    else:
-        if run.repair_problem:
-            lines.append(f"It was not repaired. {run.repair_problem}")
-        elif run.can_be_repaired:
-            how = "fix=True to driftmend.run" if in_python else "--fix to the command"
-            lines.append(f"To repair the script, add {how}.")
-        if run.guesses:
-            where = ", in the terminal" if in_python else ""
-            lines.append(f"If it is the same data, repair the script{where}:")
-            lines.append(Code(f"drm confirm {name}"))
-        lines.append("To repair it by hand, correct the script and run it again.")
-        parts.append(Part("What to do now", tuple(lines)))
-    if run.has_table and not any(example.error for example in run.broken):
-        accept = "result = result.accept()" if in_python else f"drm accept {name}"
-        table = f"{_shorten(run.folder)}/pending/table.csv"
-        steps = (
-            "1. Open the new table:",
-            Code(table),
-            "2. If it is right, approve it:",
-            Code(accept),
-        )
-        parts.append(Part("If you think that the new table is right", steps))
-    return parts
 
 
 def _tell_broken(example: BrokenExample) -> str:
@@ -450,8 +439,3 @@ def _tell_error(error: ScriptError) -> str:
 def _shorten(path: str) -> str:
     """Leave out the current folder."""
     return path.removeprefix(os.path.join(os.getcwd(), ""))
-
-
-def _capitalize(text: str) -> str:
-    """Start a sentence, without changing the name of a function."""
-    return "The script" if text == "the script" else text

@@ -65,7 +65,7 @@ class Result:
             raise ValueError(
                 f"The table is not the one that was checked and saved in "
                 f"{self._run.out}. The function or the files changed after that: use "
-                "driftmend.run again."
+                "drm.run again."
             )
         return table
 
@@ -133,7 +133,7 @@ def run(
         if script.suffix != ".py":
             raise FunctionError(
                 f'"{script.name}" is not a .py file. If your code is in a notebook, '
-                "give the function itself: driftmend.run(my_function, ...)."
+                "give the function itself: drm.run(my_function, ...)."
             )
     else:
         script = find_script(transform)

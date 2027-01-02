@@ -40,76 +40,92 @@ def test_a_stop_says_what_happened_and_what_to_do():
     assert (
         show(explain_run(STOPPED))
         == """
-table.csv was not updated: the script fails with february.xlsx
-  It still has the data of january.xlsx, of 2026-12-30.
+table.csv was not updated: in february.xlsx, \
+the column "Product" is now called "Products".
+  Where:    transform.py, lines 6 and 7
 
-What changed from january.xlsx to february.xlsx
-  The column "Product" is now called "Products".
-  8 of its 8 texts are the same.
-
-Where your code uses it
-  transform.py, lines 6 and 7
-
-What to do now
-  To repair the script, add --fix to the command.
-  To repair it by hand, correct the script and run it again.
-
-Python error
-  KeyError: ['Product'] not in index (transform.py, line 6)
+  Fix:      add --fix to the command
 
 """
     )
 
 
 def test_a_wrong_table_can_be_accepted():
-    check = Check(Verdict.AFFECTED, [replace(RENAMED, is_clear=False)])
-    run = replace(STOPPED, check=check, has_table=True)
+    moved = Finding(
+        Kind.PLACE,
+        '"Total" moved from B to C, and the script now takes "Store".',
+        (7,),
+    )
+    run = replace(STOPPED, check=Check(Verdict.AFFECTED, [moved]), has_table=True)
 
     text = show(explain_run(run))
 
-    assert "the script gives a wrong table with february.xlsx" in text
-    assert "--fix" not in text
-    assert "How to fix it\n  If it is the same data, use the new name." in text
-    assert "2. If it is right, approve it:\n      drm accept transform.py" in text
-    assert ".driftmend/transform.py/pending/table.csv" in text
+    assert (
+        'in february.xlsx, "Total" moved from column B to C, and the script now takes '
+        '"Store".'
+    ) in " ".join(text.split())
+    assert "Fix" not in text
+    assert "  If the new table is right:\n  Review:   .driftmend/transform.py/" in text
+    assert "  Approve:  drm accept transform.py" in text
 
 
-def test_a_doubt_is_not_said_as_a_fact():
-    check = Check(Verdict.NOT_SURE, [DOUBT, RENAMED])
+def test_several_problems_have_a_number_and_what_is_sure_goes_first():
+    check = Check(Verdict.AFFECTED, [DOUBT, RENAMED])
 
-    text = show(explain_run(replace(STOPPED, check=check)))
+    text = show(explain_run(replace(STOPPED, check=check), "clean()", "etl.py"))
 
-    assert "not updated: the table of february.xlsx may be wrong" in text
-    assert "2 things. Review each one." in text
-    assert text.index("Products") < text.index("Store")
-    assert "It may not matter." in text
+    assert "there are 2 problems with february.xlsx" in text
+    assert '\n1. The column "Product" is now called "Products".\n  Where:  ' in text
+    assert "\n\n  Fix:      df = df.rename(" in text
+    assert '\n2. "Store" has other texts. It may not matter.' in text
 
 
-def test_the_cause_goes_before_its_effect():
-    effect = Finding(Kind.TABLE, "The table has a new column.")
-    check = Check(Verdict.AFFECTED, [DOUBT, effect, RENAMED])
-
-    titles = [part.title for part in explain_check(check, "t.py", "a.xlsx").parts]
-
-    assert titles[1:4] == [
-        '1. The column "Product" is now called "Products".',
-        "2. The table has a new column.",
-        '3. "Store" has other texts.',
+def test_an_effect_that_repeats_the_cause_is_not_said():
+    moved = Finding(Kind.PLACE, '"A" moved from B to C, and the script now takes "B".')
+    effects = [
+        Finding(Kind.TABLE, 'The table of the script has a new column "B".'),
+        Finding(Kind.TABLE, 'The table of the script has a new column "C".'),
     ]
+
+    page = explain_check(Check(Verdict.AFFECTED, [*effects, moved]), "t.py", "a.xlsx")
+
+    assert "there are 2 problems" in page.answer
+    assert '2. The new table has a new column "C".' in show(page)
+    assert 'new column "B"' not in show(page)
 
 
 def test_a_question_has_its_command():
-    guess = Guess("Data", "Total", "B", "Total income", "B")
-    doubt = f"{RENAMED.text} Check that it is the same data."
-    renamed = replace(RENAMED, text=doubt, is_clear=False)
+    guess = Guess("Data", "Total", "B", "Total income", "B", "D")
+    renamed = Finding(
+        Kind.NAME,
+        '"Total" is now "Total income". Check that it is the same data.',
+        (6,),
+    )
     check = Check(Verdict.AFFECTED, [renamed], ERROR)
+    run = replace(STOPPED, check=check, guesses=[guess])
 
-    text = show(explain_run(replace(STOPPED, check=check, guesses=[guess])))
+    text = show(explain_run(run))
 
-    assert "Is it the same data?" in text
-    assert '"Total" (column B) may now be "Total income" (column B)' in text
-    assert 'The column "Product" may now be called "Products".' in text
-    assert "repair the script:\n      drm confirm transform.py" in text
+    assert 'the column "Total" may now be called "Total income".' in text
+    assert "  Fix:      drm confirm transform.py\n" in text
+    assert "Careful: the old name is now in column D." in text
+    assert "Use the fix only if it is the same data." in text
+
+    text = show(explain_run(run, "clean()", "etl.py"))
+
+    assert '  Fix:      df = df.rename(columns={"Total income": "Total"})\n' in text
+    assert "drm" not in text
+    assert "Use the fix only if it is the same data." in text
+
+
+def test_the_error_of_python_is_only_said_if_the_cause_is_not_known():
+    unknown = replace(STOPPED, check=Check(Verdict.AFFECTED, [], ERROR))
+
+    text = show(explain_run(unknown, "clean()", "etl.py"))
+
+    assert "table.csv was not updated: clean() fails with february.xlsx" in text
+    assert "  Where:    etl.py, line 6\n  Error:    KeyError: ['Product']" in text
+    assert "KeyError" not in show(explain_run(STOPPED))
 
 
 def test_a_repair_only_says_what_changed():
@@ -122,8 +138,8 @@ def test_a_repair_only_says_what_changed():
 
     text = show(explain_run(run))
 
-    assert "Script repaired, and table.csv is ready: 8 rows of february.xlsx" in text
-    assert "What changed in february.xlsx" in text
+    assert "Script repaired, and table.csv was updated: 8 rows of february.xlsx" in text
+    assert 'What changed\n  The column "Product" is now called "Products".' in text
     assert "KeyError" not in text and "to review" not in text
     assert "drm undo transform.py" in text
 
@@ -131,10 +147,10 @@ def test_a_repair_only_says_what_changed():
 @pytest.mark.parametrize(
     ("outcome", "answer"),
     [
-        (Outcome.FIRST, "table.csv is ready: 1 row of a.xlsx"),
-        (Outcome.DELIVERED, "table.csv is ready: 1 row of a.xlsx"),
-        (Outcome.WITH_DOUBTS, "table.csv is ready, with doubts"),
-        (Outcome.ACCEPTED, "Accepted, and table.csv is ready"),
+        (Outcome.FIRST, "table.csv was updated: 1 row of a.xlsx"),
+        (Outcome.DELIVERED, "table.csv was updated: 1 row of a.xlsx"),
+        (Outcome.WITH_DOUBTS, "table.csv was updated, with doubts"),
+        (Outcome.ACCEPTED, "Accepted, and table.csv was updated"),
         (Outcome.UNDONE, "transform.py is as it was before the repair"),
     ],
 )
@@ -163,7 +179,6 @@ def test_what_else_a_run_can_say():
         "The script made the table of 2 earlier files",
         "2019.xlsx: it has no table",
         "It was not repaired. It has two sheets.",
-        "It stopped 3 times since then.",
     ):
         assert part in text
 
@@ -172,8 +187,8 @@ def test_every_kind_of_finding_is_explained():
     for kind in Kind:
         finding = Finding(kind, "Something.")
         page = explain_check(Check(Verdict.AFFECTED, [finding]), "t.py", "a.xlsx")
-        titles = [part.title for part in page.parts]
-        assert titles[:2] == ["What changed in a.xlsx", "How to fix it"], kind
+        assert page.answer.startswith("t.py gives a wrong table: "), kind
+        assert "something." in page.answer, kind
         assert all(part.lines for part in page.parts), kind
 
 
@@ -182,11 +197,14 @@ def test_check_says_the_answer_first():
         return explain_check(check, "t.py", "a.xlsx").answer
 
     assert answer(Check(Verdict.NOT_AFFECTED)) == "a.xlsx does not affect t.py"
-    assert answer(FAILS) == "t.py fails with a.xlsx"
-    assert answer(Check(Verdict.AFFECTED, [RENAMED])) == (
-        "t.py gives a wrong table with a.xlsx"
+    assert answer(FAILS) == (
+        't.py fails: in a.xlsx, the column "Product" is now called "Products".'
     )
-    assert "a person has to look" in answer(Check(Verdict.NOT_SURE, [DOUBT]))
+    assert answer(Check(Verdict.AFFECTED, [RENAMED])) == (
+        "t.py gives a wrong table: in a.xlsx, the column "
+        '"Product" is now called "Products".'
+    )
+    assert "t.py may give a wrong table: " in answer(Check(Verdict.NOT_SURE, [DOUBT]))
     page = explain_check(Check(Verdict.NOT_SURE, problem="No pandas."), "t.py", "a")
     assert "could not be checked" in page.answer
     assert "No pandas." in show(page)
@@ -227,7 +245,7 @@ def test_the_line_to_add_is_never_cut():
 
     text = explain_function(finding)
 
-    assert f'      df = df.rename(columns={{"{name}": "Sales"}})\n' in text
+    assert f'  Fix:      df = df.rename(columns={{"{name}": "Sales"}})\n' in text
 
 
 @pytest.mark.parametrize(
@@ -256,7 +274,7 @@ def test_there_is_no_line_if_the_name_is_not_known(text):
     text = explain_function(Finding(Kind.NAME, text, (6,)))
 
     assert "rename" not in text
-    assert "same data, use the new" in text
+    assert "Fix" not in text
 
 
 def test_a_table_that_does_not_exist_was_not_created(tmp_path):
@@ -273,13 +291,36 @@ def test_a_table_that_can_be_right_is_not_called_wrong():
 
     text = show(explain_run(run, "clean()", "etl.py"))
 
-    assert "table.csv was not updated: review the new table first" in text
+    assert "table.csv was not updated: the table has a new column. Is the new" in text
     assert "wrong" not in text
-    assert "      result = result.accept()" in text
+    assert "  Approve:  result = result.accept()" in text
 
 
 def test_from_python_the_repair_is_asked_for_in_python():
     text = show(explain_run(STOPPED, in_python=True))
 
-    assert "add fix=True to driftmend.run" in text
+    assert "  Fix:      add fix=True to drm.run" in text
     assert "--fix" not in text
+
+
+def test_the_same_file_with_new_data():
+    run = replace(STOPPED, file="sales.xlsx", compared_with="sales.xlsx")
+    done = replace(run, outcome=Outcome.DELIVERED, check=None, rows=8)
+
+    assert "table.csv was not updated: " in show(explain_run(run))
+    assert "compared" not in show(explain_run(done))
+
+
+def test_run_does_not_say_what_does_not_affect_the_script():
+    check = replace(FAILS, harmless=['"Store" is gone: the script does not use it.'])
+
+    assert "Store" not in show(explain_run(replace(STOPPED, check=check)))
+    assert "Store" in show(explain_check(check, "t.py", "a.xlsx"))
+
+
+def test_it_says_if_the_table_is_new():
+    run = replace(STOPPED, outcome=Outcome.DELIVERED, check=None, rows=8)
+
+    assert "table.csv was updated: 8 rows" in show(explain_run(run))
+    new = replace(run, is_new_table=True)
+    assert "table.csv was created: 8 rows" in show(explain_run(new))

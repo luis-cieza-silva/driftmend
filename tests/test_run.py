@@ -444,7 +444,7 @@ def test_the_commands(report, monkeypatch):
     assert "stopped" in history.output
     assert stopped.output.strip() in shown_for_ai.output
     assert "Run 2, 20" in shown.output
-    assert "What changed from 2022.xlsx to 2023.xlsx" in shown.output
+    assert "table.csv was not updated: " in shown.output
     assert json.loads(accepted.output)["outcome"] == "accepted"
     assert use("run", script, "2022.xlsx", "--out", "table.xlsx").exit_code == 2
     assert use("show", script, 99).exit_code == 1

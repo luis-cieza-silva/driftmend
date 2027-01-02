@@ -19,26 +19,28 @@ pip install driftmend pandas
 Copia este código en un archivo `quickstart.py` y ejecútalo. No necesitas ningún Excel: el código crea dos de ejemplo.
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 # 1. Dos Excel de ejemplo. En febrero, "Producto" pasó a llamarse "Productos".
 productos = ["Café", "Pan", "Leche", "Queso", "Arroz", "Azúcar", "Fideos", "Aceite"]
 enero = pd.DataFrame({"Producto": productos, "Total": range(100, 108)})
 febrero = pd.DataFrame({"Productos": productos, "Total": range(200, 208)})
-enero.to_excel("enero.xlsx", index=False)
-febrero.to_excel("febrero.xlsx", index=False)
+enero.to_excel("enero.xlsx", index=False)  # guarda el Excel de enero
+febrero.to_excel("febrero.xlsx", index=False)  # y el de febrero
 
 
 # 2. Tu código: recibe un Excel y devuelve una tabla.
 def limpiar(archivo):
-    df = pd.read_excel(archivo)
-    return df[["Producto", "Total"]]
+    df = pd.read_excel(archivo)  # abre el Excel
+    return df[["Producto", "Total"]]  # se queda con dos columnas
 
 
 # 3. drm lo ejecuta con cada Excel y revisa el resultado.
-print(driftmend.run(limpiar, file="enero.xlsx", out="enero_tabla.csv"))
-print(driftmend.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
+# Enero: genera la tabla.
+print(drm.run(limpiar, file="enero.xlsx", out="enero_tabla.csv"))
+# Febrero: encuentra el cambio y te avisa.
+print(drm.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
 ```
 
 Con enero se crea `enero_tabla.csv`. Con febrero, drm te dice qué cambió, dónde y cómo corregirlo:
@@ -52,7 +54,7 @@ Agrega la línea que te dio drm y ejecuta el archivo otra vez:
 ```python
 def limpiar(archivo):
     df = pd.read_excel(archivo)
-    df = df.rename(columns={"Productos": "Producto"})  # línea nueva
+    df = df.rename(columns={"Productos": "Producto"})  # nueva: pone el nombre de antes
     return df[["Producto", "Total"]]
 ```
 
@@ -69,29 +71,34 @@ Ahora también se crea `febrero_tabla.csv`:
 Copia esta plantilla y cambia lo que dicen los comentarios:
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
+# 1. Tu función: recibe un Excel y devuelve una tabla.
 def preparar(archivo):
-    df = pd.read_excel(archivo)
+    df = pd.read_excel(archivo)  # abre tu Excel
     # Pon aquí tus transformaciones.
-    return df
+    return df  # la tabla final
 
 
-resultado = driftmend.run(
+# 2. drm ejecuta tu función y revisa el resultado.
+resultado = drm.run(
     preparar,
     file="enero.xlsx",  # tu Excel
-    out="enero_tabla.csv",  # la tabla que quieres generar
+    out="enero_tabla.csv",  # dónde guardar la tabla
 )
 
+# 3. Usa la tabla solo si drm la generó.
 if resultado.ok:
     df = resultado.table  # tu tabla, para un análisis, un gráfico o una base de datos
 else:
     print(resultado)  # qué cambió y cómo corregirlo
 ```
 
-La primera vez, usa un Excel con el que tu script ya genera una tabla correcta, y revísala: drm comparará con él los siguientes. Después, cambia `file` y `out` con cada Excel nuevo.
+Tú eliges dónde se guarda la tabla: `out` es su ruta. Con solo el nombre, se guarda en la carpeta desde donde ejecutas el script. Para usar otra, que ya debe existir, escribe por ejemplo `out="salidas/enero_tabla.csv"`.
+
+La primera vez, usa un Excel con el que tu script ya genera una tabla correcta, y revísala: drm comparará con él los siguientes. Después, ejecútalo otra vez con cada Excel nuevo. Si el archivo siempre tiene el mismo nombre, no tienes que cambiar nada.
 
 ## Antes de usarlo
 

@@ -15,28 +15,17 @@ drm run transform.py new.xlsx --out table.csv && python load.py
 ```
 
 ```
-table.csv was not updated: the script gives a wrong table with 2024.xlsx
-  It still has the data of 2023.xlsx, of 2024-03-05.
+table.csv was not updated: in 2024.xlsx, "Total" moved from column B to C, and the script now takes "Store".
+  Where:    transform.py, line 7
 
-What changed from 2023.xlsx to 2024.xlsx
-  "Total" moved from B to C, and the script now takes "Store".
-  The script would take another column in its place.
+  Fix:      add --fix to the command
 
-Where your code uses it
-  transform.py, line 7
-
-What to do now
-  To repair the script, add --fix to the command.
-  To repair it by hand, correct the script and run it again.
-
-If you think that the new table is right
-  1. Open the new table:
-      .driftmend/transform.py/pending/table.csv
-  2. If it is right, approve it:
-      drm accept transform.py
+  If the new table is right:
+  Review:   .driftmend/transform.py/pending/table.csv
+  Approve:  drm accept transform.py
 ```
 
-- **If it stops, it says how old the table that stayed is:** from which file it was delivered, on which day, and how many times it stopped since then.
+- **If it stops, the table stays as it was.** With `--ai` or `--json`, it also says from which file it was delivered, on which day, and how many times it stopped since then.
 - **The first table is the base.** Review it, because the next files are compared with that one.
 - **`drm accept transform.py`** delivers the table that was stopped, after you reviewed it. If the table has only the last years, it can stop each time that they move, and you use `accept` again.
 - **The script has to go on reading the files of before.** `run` keeps one file of each form with its table, and tests the script with all of them each time. If you correct the script for the new form and it breaks an old one, it stops and says which.
@@ -75,13 +64,12 @@ df = read_known(path, sheet_name="Sales")
 If it is not sure that two columns are the same data, `run` stops and asks:
 
 ```
-Is it the same data?
-  "Total" (column B) may now be "Total income" (column B)
+table.csv was not updated: in 2024.xlsx, the column "Total" may now be called "Total income".
+  Where:    transform.py, line 6
 
-What to do now
-  If it is the same data, repair the script:
-      drm confirm transform.py
-  To repair it by hand, correct the script and run it again.
+  Fix:      drm confirm transform.py
+
+  Use the fix only if it is the same data.
 ```
 
 **`drm confirm transform.py`** repairs the script with that answer, tests it in the same way and delivers the table. Read the names and the years first: if they are not the same data, the table will be wrong and the test cannot see it. It is another command so that a cron does not confirm what nobody read. If they are not the same, correct the script by hand.
