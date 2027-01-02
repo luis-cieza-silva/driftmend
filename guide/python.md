@@ -28,6 +28,7 @@ else:
 - **`result.ok`** says if the table can be trusted.
 - **`result.table`** is that table, a DataFrame. If it stopped, there is no table, and using it is an error.
 - **`print(result)`** says what changed, in which line of your code, and what to do.
+- **`out`** is the path where the table is saved, and you choose it. With only a name, such as `table.csv`, it is saved in the folder from which you run the script. Another folder has to exist: `out="output/table.csv"`.
 - **`table.csv`** changes only if the table can be trusted. If not, it still has the last good one.
 
 The first time there is nothing to compare with, so review that table: the next files are compared with it.

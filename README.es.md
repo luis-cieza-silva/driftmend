@@ -86,7 +86,7 @@ def preparar(archivo):
 resultado = drm.run(
     preparar,
     file="enero.xlsx",  # tu Excel
-    out="enero_tabla.csv",  # la tabla que quieres generar
+    out="enero_tabla.csv",  # dónde guardar la tabla
 )
 
 # 3. Usa la tabla solo si drm la generó.
@@ -95,6 +95,8 @@ if resultado.ok:
 else:
     print(resultado)  # qué cambió y cómo corregirlo
 ```
+
+Tú eliges dónde se guarda la tabla: `out` es su ruta. Con solo el nombre, se guarda en la carpeta desde donde ejecutas el script. Para usar otra, que ya debe existir, escribe por ejemplo `out="salidas/enero_tabla.csv"`.
 
 La primera vez, usa un Excel con el que tu script ya genera una tabla correcta, y revísala: drm comparará con él los siguientes. Después, ejecútalo otra vez con cada Excel nuevo. Si el archivo siempre tiene el mismo nombre, no tienes que cambiar nada.
 

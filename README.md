@@ -86,7 +86,7 @@ def prepare(path):
 result = drm.run(
     prepare,
     file="january.xlsx",  # your Excel file
-    out="january_table.csv",  # the table that you want to create
+    out="january_table.csv",  # where to save the table
 )
 
 # 3. Use the table only if drm created it.
@@ -95,6 +95,8 @@ if result.ok:
 else:
     print(result)  # what changed and how to fix it
 ```
+
+You choose where the table is saved: `out` is its path. With only the name, it is saved in the folder from which you run the script. To use another one, which has to exist, write for example `out="output/january_table.csv"`.
 
 The first time, use an Excel file with which your script already makes a correct table, and review it: drm compares the next files with it. After that, run it again with each new Excel file. If the file always has the same name, you do not have to change anything.
 
