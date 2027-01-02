@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `run` only says what affects your script. The other changes are in `drm check`, `--ai` and `--json`.
 - When it stops, it only says that the table was not updated or not created. How old the last table is stays in `--ai` and `--json`.
 - When it works, the message says if the table was created or updated, and not that it is ready. `--json` has it in `is_new_table`.
+- From Python, `out` is optional. Without it, no CSV file is saved: the table is in `result.table`, to save it in any format or to load it in a database.
 - The examples use `import driftmend as drm`, and the messages say `drm.run`. `import driftmend` works as before.
 
 ## [0.3.0] - 2026-12-31

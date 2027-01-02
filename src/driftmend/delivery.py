@@ -50,7 +50,7 @@ class StateError(Exception):
 def run_script(
     script: Path,
     file: Path,
-    out: Path,
+    out: Path | None,
     *,
     accept_doubts: bool = False,
     fix: bool = False,
@@ -61,18 +61,20 @@ def run_script(
 ) -> Run:
     """Write the table of a file in `out`, or leave `out` as it was and say why.
 
+    Without `out`, the table is checked in the same way and no file is written.
     It never changes the file. It changes the script only with `fix`, if all that
     changed is clear, and after testing the repair with a file of each form of before.
     `folder` is where what the script imports is, if it is not next to it.
     """
-    _find_out_problem(out)
+    if out:
+        _find_out_problem(out)
     state = State(script, root)
     start = time.monotonic()
     run = Run(
         state.start_run(),
         Outcome.STOPPED,
         file.name,
-        str(out.resolve()),
+        str(out.resolve()) if out else "",
         when=_now(),
         script_hash=_hash(script),
         folder=str(state.folder),
@@ -81,7 +83,7 @@ def run_script(
     if earlier:
         runner.learn(run, earlier, file)
     runner.decide(run, file, accept_doubts, fix)
-    if run.outcome is Outcome.STOPPED and out.exists():
+    if run.outcome is Outcome.STOPPED and out and out.exists():
         run.last_delivery = _find_last_delivery(state.list_records(), run)
     run.seconds = round(time.monotonic() - start, 1)
     _save(state, run)
@@ -108,8 +110,8 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
             "The script does not read a file of before any more. Correct it so that it "
             "reads both, or delete the folder of that form if it does not matter."
         )
-    out = Path(data["out"])
-    _find_out_problem(out)
+    if data["out"]:
+        _find_out_problem(Path(data["out"]))
     table = pending.table.read_bytes()
     number = state.start_run()
     forms = {form.number: form for form in state.list_forms()}
@@ -123,7 +125,7 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
         number,
         Outcome.ACCEPTED,
         pending.file.name,
-        str(out),
+        data["out"],
         rows=_count_rows(table),
         is_new_form=data["form"] is None,
         left_out_index=tuple(data["left_out_index"]),
@@ -132,8 +134,7 @@ def accept(script: Path, *, root: Path | None = None) -> Run:
         script_hash=data["script_hash"],
         folder=str(state.folder),
     )
-    run.is_new_table = not out.exists()
-    write_whole(out, table)
+    _deliver(run, table)
     _save(state, run)
     state.clear_pending()
     return run
@@ -150,7 +151,8 @@ def confirm(script: Path, *, root: Path | None = None, timeout: float = TIMEOUT)
         raise StateError("There is nothing to confirm.")
     if pending.data["script_hash"] != _hash(script):
         raise StateError("The script was edited after that run. Use run again.")
-    _find_out_problem(Path(pending.data["out"]))
+    if pending.data["out"]:
+        _find_out_problem(Path(pending.data["out"]))
     start = time.monotonic()
     run = Run(
         state.start_run(),
@@ -266,8 +268,7 @@ class _Runner:
         else:
             # Nobody reviewed it, so the next files are not compared with it.
             run.outcome = Outcome.WITH_DOUBTS
-        run.is_new_table = not Path(run.out).exists()
-        write_whole(Path(run.out), table)
+        _deliver(run, table)
         self._state.clear_pending()
 
     def confirm(self, run: Run, file: Path, guesses: list[Guess]) -> None:
@@ -361,8 +362,7 @@ class _Runner:
             ],
         )
         run.rows, run.has_table, run.is_new_form = _count_rows(table), True, True
-        run.is_new_table = not Path(run.out).exists()
-        write_whole(Path(run.out), table)
+        _deliver(run, table)
         self._state.clear_pending()
 
     def _test(
@@ -477,6 +477,14 @@ class _Runner:
         )
         self._state.set_last(number, self._number, file)
         return number
+
+
+def _deliver(run: Run, table: bytes) -> None:
+    run.table_hash = hashlib.sha256(table).hexdigest()
+    if run.out:
+        out = Path(run.out)
+        run.is_new_table = not out.exists()
+        write_whole(out, table)
 
 
 def _find_last_delivery(records: list[dict], run: Run) -> LastDelivery | None:

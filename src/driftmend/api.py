@@ -1,5 +1,6 @@
 """Use driftmend from Python: in an ETL or in a notebook."""
 
+import hashlib
 import io
 import re
 import runpy
@@ -50,7 +51,7 @@ class Result:
 
     @property
     def ok(self) -> bool:
-        """Tell whether the table was delivered. If not, `out` stays as it was."""
+        """Tell whether the table was delivered. If not, `out` does not change."""
         return self._run.is_delivered
 
     @cached_property
@@ -61,11 +62,14 @@ class Result:
         function = self._function or _load(self._script)
         table = function(str(self._file))
         made = show_index(table).to_csv(index=False, lineterminator="\n")
-        if made.encode() != Path(self._run.out).read_bytes():
+        checked = self._run.table_hash
+        if out := self._run.out:
+            # The file can have been changed by somebody else.
+            checked = hashlib.sha256(Path(out).read_bytes()).hexdigest()
+        if hashlib.sha256(made.encode()).hexdigest() != checked:
             raise ValueError(
-                f"The table is not the one that was checked and saved in "
-                f"{self._run.out}. The function or the files changed after that: use "
-                "drm.run again."
+                "The table is not the one that was checked. The function or the files "
+                "changed after that: use drm.run again."
             )
         return table
 
@@ -101,27 +105,28 @@ def run(
     transform: Callable | str | Path,
     *,
     file: str | Path,
-    out: str | Path,
+    out: str | Path | None = None,
     fix: bool = False,
     accept_doubts: bool = False,
     earlier: str | Path | None = None,
     state: str | Path | None = None,
     timeout: float = TIMEOUT,
 ) -> Result:
-    """Write the table of an Excel file in `out`, only if it can be trusted.
+    """Return the table of an Excel file, only if it can be trusted.
 
     transform: your function. It takes the path of the Excel file and returns the table,
         a pandas DataFrame. It can also be the path of a .py file with transform(path).
     file: the new Excel file.
     out: the CSV file where the table is saved. If something is wrong, it stays as it
-        was.
+        was. Without it, nothing is saved there: use result.table.
     fix: repair the script if what changed is clear. Only for a .py file.
     accept_doubts: deliver the table also if it is not sure.
     earlier: a folder with the files of before, for the first time.
     state: the folder where the files to compare with are kept. Without it, .driftmend
         next to your code.
     """
-    file, out = Path(file), Path(out)
+    file = Path(file)
+    out = None if out is None else Path(out)
     root = Path(state) if state else None
     options = {
         "accept_doubts": accept_doubts,

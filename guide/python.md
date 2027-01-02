@@ -2,7 +2,7 @@
 
 # Use it in your ETL or in a notebook
 
-You do not need the terminal. Give driftmend your function, the new Excel file and where to save the table:
+You do not need the terminal. Give driftmend your function and the new Excel file. If you want a CSV file, say also where to save it:
 
 ```python
 import driftmend as drm
@@ -28,7 +28,7 @@ else:
 - **`result.ok`** says if the table can be trusted.
 - **`result.table`** is that table, a DataFrame. If it stopped, there is no table, and using it is an error.
 - **`print(result)`** says what changed, in which line of your code, and what to do.
-- **`out`** is the path where the table is saved, and you choose it. With only a name, such as `table.csv`, it is saved in the folder from which you run the script. Another folder has to exist: `out="output/table.csv"`.
+- **`out`** is the path where the table is saved, and you choose it. With only a name, such as `table.csv`, it is saved in the folder from which you run the script. Another folder has to exist: `out="output/table.csv"`. Without `out`, [no CSV file is saved](#save-it-in-another-format).
 - **`table.csv`** changes only if the table can be trusted. If not, it still has the last good one.
 
 The first time there is nothing to compare with, so review that table: the next files are compared with it.
@@ -91,6 +91,21 @@ def clean(path):
 
 Your imports, your other functions, and plain values, such as `TAX = 1.18` or a list of columns. What cannot be taken, such as a connection to a database or a DataFrame of another cell, gives an error that says its name. Create it inside the function.
 
+## Save it in another format
+
+`out` is only for a CSV file. Without it, driftmend checks the table in the same way and gives it to you in `result.table`. Save it where and how you want:
+
+```python
+# 1. Without out, no CSV file is saved.
+result = drm.run(clean, file="february.xlsx")
+
+# 2. Use the table only if drm created it.
+if result.ok:
+    result.table.to_json("february.json")  # or to_excel, to_parquet, to_sql...
+else:
+    print(result)  # what changed and how to fix it
+```
+
 ## In an ETL
 
 ```python
@@ -108,7 +123,7 @@ def clean(path):
 
 
 # 2. The path of the Excel file comes from the command line.
-result = drm.run(clean, file=sys.argv[1], out="table.csv")
+result = drm.run(clean, file=sys.argv[1])
 
 # 3. If drm did not create the table, the program ends here.
 if not result.ok:
@@ -131,6 +146,7 @@ If the Excel file changed, the program ends before it loads anything, and the da
 
 | Option | What it does |
 |---|---|
+| `out="table.csv"` | Saves the table as CSV in that path. Without it, use `result.table` |
 | `fix=True` | Repairs the script if what changed is clear. Only with a `.py` file |
 | `earlier="reports/"` | Takes the files of before of a folder, to compare from the first day |
 | `accept_doubts=True` | Gives the table also if it is not sure |
