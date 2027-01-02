@@ -218,3 +218,63 @@ def test_a_transform_that_is_imported_is_used_as_its_script(report, monkeypatch)
     assert run(report, own_script.transform, 2022).ok
     assert run(report, own_script.transform, 2023, fix=True).ok
     assert (report / "own_script_forms.py").exists()
+
+
+def test_without_out_the_table_is_only_given(report):
+    def clean(path):
+        return pd.read_excel(path)[["Department", "Sales"]]
+
+    def call(year):
+        file = str(report / f"{year}.xlsx")
+        return driftmend.run(clean, file=file, state=report / "state")
+
+    first = call(2022)
+
+    assert first.ok and len(first.table) == 8
+    assert say(first).startswith("The table was created: 8 rows of 2022.xlsx")
+    assert "Review result.table" in say(first)
+    stopped = call(2023)
+    assert not stopped.ok
+    assert say(stopped).startswith("The table was not created: in 2023.xlsx, ")
+    with pytest.raises(ValueError, match="There is no table to use"):
+        _ = stopped.table
+    assert not list(report.glob("*.csv"))
+
+
+def test_without_out_another_table_is_an_error(report):
+    file = report / "2022.xlsx"
+    result = driftmend.run(clean, file=file, state=report / "state")
+    write(file, make_rows(COLUMNS)[:-1])
+
+    with pytest.raises(ValueError, match="not the one that was checked"):
+        _ = result.table
+
+
+def test_without_out_a_script_can_be_repaired(report):
+    script = report / "own.py"
+    script.write_text(
+        "import pandas as pd\n\n\ndef transform(path):\n"
+        '    return pd.read_excel(path)[["Department", "Sales"]]\n'
+    )
+    assert driftmend.run(script, file=report / "2022.xlsx").ok
+
+    fixed = driftmend.run(script, file=report / "2023.xlsx", fix=True)
+
+    assert "Script repaired, and the table was created: 8 rows" in say(fixed)
+    assert len(fixed.table) == 8
+    assert not list(report.glob("*.csv"))
+
+
+def test_without_out_a_table_can_be_accepted(report):
+    def take(path):
+        return pd.read_excel(path).iloc[:, [0, 1]]
+
+    for year in (2022, 2023):
+        file = str(report / f"{year}.xlsx")
+        result = driftmend.run(take, file=file, state=report / "state")
+
+    accepted = result.accept()
+
+    assert accepted.ok and len(accepted.table) == 8
+    assert "Accepted, and the table was created: 8 rows" in say(accepted)
+    assert not list(report.glob("*.csv"))

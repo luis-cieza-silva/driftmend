@@ -46,6 +46,7 @@ class Run:
     number: int
     outcome: Outcome
     file: str
+    # Where the table is saved. Empty if it is only given to the program.
     out: str
     # What it was compared with. Empty if it is the first one.
     compared_with: str = ""
@@ -59,6 +60,8 @@ class Run:
     is_new_form: bool = False
     # There was no table in `out` before this run.
     is_new_table: bool = False
+    # To know that the table a program uses is the one that was checked.
+    table_hash: str = ""
     # The first values of the numbers of the rows, which are not in the table.
     left_out_index: tuple[int, ...] = ()
     # The newest of the files of before. The others were compared with it.

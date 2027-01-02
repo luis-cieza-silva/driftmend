@@ -107,7 +107,10 @@ def explain_history(records: Sequence[dict]) -> Page:
 def _answer(run: Run) -> tuple[str, str]:
     if run.outcome is Outcome.UNDONE:
         return f"{run.changed[0]} is as it was before the repair", "bold green"
-    done = f"{_shorten(run.out)} was {'created' if run.is_new_table else 'updated'}"
+    is_new = run.is_new_table or not run.out
+    is_second = run.outcome in (Outcome.REPAIRED, Outcome.ACCEPTED)
+    name = _shorten(run.out) or ("the table" if is_second else "The table")
+    done = f"{name} was {'created' if is_new else 'updated'}"
     rows = f"{count(run.rows or 0, 'row')} of {run.file}"
     match run.outcome:
         case Outcome.WITH_DOUBTS:
@@ -121,8 +124,9 @@ def _answer(run: Run) -> tuple[str, str]:
 
 def _explain_stop(run: Run, script: str, function: str, in_python: bool) -> Page:
     who = function or "the script"
-    exists = run.last_delivery or os.path.exists(run.out)
-    start = f"{_shorten(run.out)} was not {'updated' if exists else 'created'}"
+    name = _shorten(run.out) or "The table"
+    exists = run.last_delivery or (run.out and os.path.exists(run.out))
+    start = f"{name} was not {'updated' if exists else 'created'}"
     parts: list[Part] = []
     can_review = run.has_table and not any(example.error for example in run.broken)
     if run.check and run.check.problem:
@@ -412,7 +416,8 @@ def _explain_earlier(run: Run) -> list[Part]:
 def _tell_what_is_next(run: Run) -> tuple[str | Row, ...]:
     """Say what to know after a table was delivered."""
     if run.outcome is Outcome.FIRST:
-        return ("Review this table: the next files are compared with this one.",)
+        table = "this table" if run.out else "result.table"
+        return (f"Review {table}: the next files are compared with this one.",)
     if run.outcome is Outcome.WITH_DOUBTS:
         return ("The next files are not compared with this one.",)
     if run.outcome is Outcome.REPAIRED:

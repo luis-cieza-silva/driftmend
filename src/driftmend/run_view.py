@@ -23,7 +23,8 @@ def tell(run: Run) -> list[Line]:
         lines.append(Line("The tables that were delivered stay as they are.", 1))
         lines.append(Line(f"The script does not read {run.file} any more.", 1))
     if run.outcome is Outcome.STOPPED:
-        lines.append(Line(f"{_shorten(run.out)} is as it was before.", 1))
+        if run.out:
+            lines.append(Line(f"{_shorten(run.out)} is as it was before.", 1))
         if last := run.last_delivery:
             text = f"Last delivered there: {last.file}, on {last.when[:10]}."
             if last.stops > 1:
@@ -67,7 +68,8 @@ def _tell_outcome(run: Run) -> Line:
     if run.outcome is Outcome.UNDONE:
         text = f"Repair undone: {run.changed[0]} is as it was before {run.file}."
         return Line(text, style="bold green")
-    text = f"{rows} of {run.file} in {_shorten(run.out)}"
+    where = f" in {_shorten(run.out)}" if run.out else ""
+    text = f"{rows} of {run.file}{where}"
     if run.outcome is Outcome.FIRST:
         return Line(f"First table: {text}.", style="bold green")
     if run.outcome is Outcome.WITH_DOUBTS:
