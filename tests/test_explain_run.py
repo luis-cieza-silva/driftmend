@@ -138,7 +138,7 @@ def test_a_repair_only_says_what_changed():
 
     text = show(explain_run(run))
 
-    assert "Script repaired, and table.csv is ready: 8 rows of february.xlsx" in text
+    assert "Script repaired, and table.csv was updated: 8 rows of february.xlsx" in text
     assert 'What changed\n  The column "Product" is now called "Products".' in text
     assert "KeyError" not in text and "to review" not in text
     assert "drm undo transform.py" in text
@@ -147,10 +147,10 @@ def test_a_repair_only_says_what_changed():
 @pytest.mark.parametrize(
     ("outcome", "answer"),
     [
-        (Outcome.FIRST, "table.csv is ready: 1 row of a.xlsx"),
-        (Outcome.DELIVERED, "table.csv is ready: 1 row of a.xlsx"),
-        (Outcome.WITH_DOUBTS, "table.csv is ready, with doubts"),
-        (Outcome.ACCEPTED, "Accepted, and table.csv is ready"),
+        (Outcome.FIRST, "table.csv was updated: 1 row of a.xlsx"),
+        (Outcome.DELIVERED, "table.csv was updated: 1 row of a.xlsx"),
+        (Outcome.WITH_DOUBTS, "table.csv was updated, with doubts"),
+        (Outcome.ACCEPTED, "Accepted, and table.csv was updated"),
         (Outcome.UNDONE, "transform.py is as it was before the repair"),
     ],
 )
@@ -316,3 +316,11 @@ def test_run_does_not_say_what_does_not_affect_the_script():
 
     assert "Store" not in show(explain_run(replace(STOPPED, check=check)))
     assert "Store" in show(explain_check(check, "t.py", "a.xlsx"))
+
+
+def test_it_says_if_the_table_is_new():
+    run = replace(STOPPED, outcome=Outcome.DELIVERED, check=None, rows=8)
+
+    assert "table.csv was updated: 8 rows" in show(explain_run(run))
+    new = replace(run, is_new_table=True)
+    assert "table.csv was created: 8 rows" in show(explain_run(new))

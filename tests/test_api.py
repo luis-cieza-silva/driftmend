@@ -65,7 +65,7 @@ def test_a_function_with_any_name_and_what_it_uses(report):
     assert result.ok
     assert list(result.table.columns) == COLUMNS
     assert result.table["Sales"][0] == 40
-    assert "table.csv is ready: 8 rows of 2022.xlsx" in say(result)
+    assert "table.csv was created: 8 rows of 2022.xlsx" in say(result)
     assert repr(result) == str(result)
 
     stopped = run(report, clean, 2023)
@@ -101,7 +101,21 @@ def test_a_table_that_was_stopped_can_be_accepted(report):
     accepted = stopped.accept()
 
     assert accepted.ok
+    # The table of 2022 was there.
+    assert "table.csv was updated: 8 rows of 2023.xlsx" in say(accepted)
     assert list(accepted.table.columns) == ["Departments", "Sales"]
+
+
+def test_an_accepted_table_can_be_a_new_one(report):
+    def take(path):
+        return pd.read_excel(path).iloc[:, [0, 1]]
+
+    assert run(report, take, 2022).ok
+    (report / "table.csv").unlink()
+
+    accepted = run(report, take, 2023).accept()
+
+    assert "table.csv was created: 8 rows of 2023.xlsx" in say(accepted)
 
 
 def test_the_table_keeps_the_types_of_the_function(report):

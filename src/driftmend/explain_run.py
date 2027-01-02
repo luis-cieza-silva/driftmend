@@ -105,23 +105,18 @@ def explain_history(records: Sequence[dict]) -> Page:
 
 
 def _answer(run: Run) -> tuple[str, str]:
-    out = _shorten(run.out)
-    rows = count(run.rows or 0, "row")
+    if run.outcome is Outcome.UNDONE:
+        return f"{run.changed[0]} is as it was before the repair", "bold green"
+    done = f"{_shorten(run.out)} was {'created' if run.is_new_table else 'updated'}"
+    rows = f"{count(run.rows or 0, 'row')} of {run.file}"
     match run.outcome:
-        case Outcome.FIRST:
-            return f"{out} is ready: {rows} of {run.file}", "bold green"
         case Outcome.WITH_DOUBTS:
-            text = f"{out} is ready, with doubts: {rows} of {run.file}"
-            return text, "bold yellow"
+            return f"{done}, with doubts: {rows}", "bold yellow"
         case Outcome.REPAIRED:
-            text = f"Script repaired, and {out} is ready: {rows} of {run.file}"
-            return text, "bold green"
+            return f"Script repaired, and {done}: {rows}", "bold green"
         case Outcome.ACCEPTED:
-            text = f"Accepted, and {out} is ready: {rows} of {run.file}"
-            return text, "bold green"
-        case Outcome.UNDONE:
-            return f"{run.changed[0]} is as it was before the repair", "bold green"
-    return f"{out} is ready: {rows} of {run.file}", "bold green"
+            return f"Accepted, and {done}: {rows}", "bold green"
+    return f"{done}: {rows}", "bold green"
 
 
 def _explain_stop(run: Run, script: str, function: str, in_python: bool) -> Page:
