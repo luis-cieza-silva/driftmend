@@ -19,7 +19,7 @@ pip install driftmend pandas
 Copia este código en un archivo `quickstart.py` y ejecútalo. No necesitas ningún Excel: el código crea dos de ejemplo.
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 # 1. Dos Excel de ejemplo. En febrero, "Producto" pasó a llamarse "Productos".
@@ -37,8 +37,8 @@ def limpiar(archivo):
 
 
 # 3. drm lo ejecuta con cada Excel y revisa el resultado.
-print(driftmend.run(limpiar, file="enero.xlsx", out="enero_tabla.csv"))
-print(driftmend.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
+print(drm.run(limpiar, file="enero.xlsx", out="enero_tabla.csv"))
+print(drm.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
 ```
 
 Con enero se crea `enero_tabla.csv`. Con febrero, drm te dice qué cambió, dónde y cómo corregirlo:
@@ -69,7 +69,7 @@ Ahora también se crea `febrero_tabla.csv`:
 Copia esta plantilla y cambia lo que dicen los comentarios:
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
@@ -79,7 +79,7 @@ def preparar(archivo):
     return df
 
 
-resultado = driftmend.run(
+resultado = drm.run(
     preparar,
     file="enero.xlsx",  # tu Excel
     out="enero_tabla.csv",  # la tabla que quieres generar

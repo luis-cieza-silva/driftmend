@@ -168,7 +168,7 @@ def test_a_column_with_the_name_of_a_variable_is_not_taken_as_it():
 PROGRAM = """
 import pandas as pd
 from helpers import double
-import driftmend
+import driftmend as drm
 
 NAME = "Sales"
 
@@ -177,9 +177,9 @@ def clean(path):
     return double(df[["Department", NAME]])
 
 if __name__ == "__main__":
-    result = driftmend.run(clean, file="2022.xlsx", out="table.csv")
+    result = drm.run(clean, file="2022.xlsx", out="table.csv")
     print(result.ok, result.table[NAME][0])
-    print(driftmend.run(clean, file="2023.xlsx", out="table.csv"))
+    print(drm.run(clean, file="2023.xlsx", out="table.csv"))
 """
 
 

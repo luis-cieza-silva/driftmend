@@ -5,7 +5,7 @@
 You do not need the terminal. Give driftmend your function, the new Excel file and where to save the table:
 
 ```python
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
@@ -14,7 +14,7 @@ def clean(path):
     return df[["Product", "Total"]]
 
 
-result = driftmend.run(clean, file="february.xlsx", out="table.csv")
+result = drm.run(clean, file="february.xlsx", out="table.csv")
 
 if result.ok:
     print(result.table)
@@ -53,11 +53,11 @@ If you can choose, save it in its own `.py` file and call it `transform`. It is 
 | Your code | What to do |
 |---|---|
 | A function with another name | Nothing. Give it as it is |
-| A cell of Colab or Jupyter | Define the function in a cell, and use `driftmend.run` in another one |
+| A cell of Colab or Jupyter | Define the function in a cell, and use `drm.run` in another one |
 | Lines without a function | Put `def clean(path):` above them, indent them, use `path` in `read_excel` and end with `return df` |
 | A function that also loads the database | Divide it in two: one that returns the table and one that loads it |
 | A function that takes a DataFrame | Write another one that reads the file and calls it (below) |
-| A `.py` file with `transform(path)` | Give its path: `driftmend.run("transform.py", file=..., out=...)` |
+| A `.py` file with `transform(path)` | Give its path: `drm.run("transform.py", file=..., out=...)` |
 | Code that is not Python, such as R or SQL | It cannot be used with `run`. `drm compare` still says what changed in the Excel files |
 
 For example, with lines without a function:
@@ -92,7 +92,7 @@ Your imports, your other functions, and plain values, such as `TAX = 1.18` or a 
 import sqlite3
 import sys
 
-import driftmend
+import driftmend as drm
 import pandas as pd
 
 
@@ -101,7 +101,7 @@ def clean(path):
     return df[["Product", "Total"]]
 
 
-result = driftmend.run(clean, file=sys.argv[1], out="table.csv")
+result = drm.run(clean, file=sys.argv[1], out="table.csv")
 
 if not result.ok:
     sys.exit(str(result))  # it says why, and ends with an error

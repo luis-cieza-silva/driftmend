@@ -299,7 +299,7 @@ def test_a_table_that_can_be_right_is_not_called_wrong():
 def test_from_python_the_repair_is_asked_for_in_python():
     text = show(explain_run(STOPPED, in_python=True))
 
-    assert "  Fix:      add fix=True to driftmend.run" in text
+    assert "  Fix:      add fix=True to drm.run" in text
     assert "--fix" not in text
 
 

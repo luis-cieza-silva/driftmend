@@ -318,7 +318,7 @@ def _list_actions(run: Run, script: str, function: str, in_python: bool) -> list
         return [Row("Fix", f"drm confirm {shlex.quote(script)}{where}")]
     if not run.can_be_repaired:
         return []
-    how = "add fix=True to driftmend.run" if in_python else "add --fix to the command"
+    how = "add fix=True to drm.run" if in_python else "add --fix to the command"
     return [Row("Fix", how)]
 
 
