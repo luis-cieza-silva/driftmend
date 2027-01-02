@@ -26,18 +26,20 @@ import pandas as pd
 productos = ["Café", "Pan", "Leche", "Queso", "Arroz", "Azúcar", "Fideos", "Aceite"]
 enero = pd.DataFrame({"Producto": productos, "Total": range(100, 108)})
 febrero = pd.DataFrame({"Productos": productos, "Total": range(200, 208)})
-enero.to_excel("enero.xlsx", index=False)
-febrero.to_excel("febrero.xlsx", index=False)
+enero.to_excel("enero.xlsx", index=False)  # guarda el Excel de enero
+febrero.to_excel("febrero.xlsx", index=False)  # y el de febrero
 
 
 # 2. Tu código: recibe un Excel y devuelve una tabla.
 def limpiar(archivo):
-    df = pd.read_excel(archivo)
-    return df[["Producto", "Total"]]
+    df = pd.read_excel(archivo)  # abre el Excel
+    return df[["Producto", "Total"]]  # se queda con dos columnas
 
 
 # 3. drm lo ejecuta con cada Excel y revisa el resultado.
+# Enero: genera la tabla.
 print(drm.run(limpiar, file="enero.xlsx", out="enero_tabla.csv"))
+# Febrero: encuentra el cambio y te avisa.
 print(drm.run(limpiar, file="febrero.xlsx", out="febrero_tabla.csv"))
 ```
 
@@ -52,7 +54,7 @@ Agrega la línea que te dio drm y ejecuta el archivo otra vez:
 ```python
 def limpiar(archivo):
     df = pd.read_excel(archivo)
-    df = df.rename(columns={"Productos": "Producto"})  # línea nueva
+    df = df.rename(columns={"Productos": "Producto"})  # nueva: pone el nombre de antes
     return df[["Producto", "Total"]]
 ```
 
@@ -73,18 +75,21 @@ import driftmend as drm
 import pandas as pd
 
 
+# 1. Tu función: recibe un Excel y devuelve una tabla.
 def preparar(archivo):
-    df = pd.read_excel(archivo)
+    df = pd.read_excel(archivo)  # abre tu Excel
     # Pon aquí tus transformaciones.
-    return df
+    return df  # la tabla final
 
 
+# 2. drm ejecuta tu función y revisa el resultado.
 resultado = drm.run(
     preparar,
     file="enero.xlsx",  # tu Excel
     out="enero_tabla.csv",  # la tabla que quieres generar
 )
 
+# 3. Usa la tabla solo si drm la generó.
 if resultado.ok:
     df = resultado.table  # tu tabla, para un análisis, un gráfico o una base de datos
 else:

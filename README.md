@@ -26,18 +26,20 @@ import pandas as pd
 products = ["Coffee", "Bread", "Milk", "Cheese", "Rice", "Sugar", "Pasta", "Oil"]
 january = pd.DataFrame({"Product": products, "Total": range(100, 108)})
 february = pd.DataFrame({"Products": products, "Total": range(200, 208)})
-january.to_excel("january.xlsx", index=False)
-february.to_excel("february.xlsx", index=False)
+january.to_excel("january.xlsx", index=False)  # saves the January file
+february.to_excel("february.xlsx", index=False)  # and the February one
 
 
 # 2. Your code: it takes an Excel file and returns a table.
 def clean(path):
-    df = pd.read_excel(path)
-    return df[["Product", "Total"]]
+    df = pd.read_excel(path)  # opens the Excel file
+    return df[["Product", "Total"]]  # keeps two columns
 
 
 # 3. drm runs it with each Excel file and checks the result.
+# January: creates the table.
 print(drm.run(clean, file="january.xlsx", out="january_table.csv"))
+# February: finds the change and tells you.
 print(drm.run(clean, file="february.xlsx", out="february_table.csv"))
 ```
 
@@ -52,7 +54,7 @@ Add the line that drm gave you and run the file again:
 ```python
 def clean(path):
     df = pd.read_excel(path)
-    df = df.rename(columns={"Products": "Product"})  # new line
+    df = df.rename(columns={"Products": "Product"})  # new: gives it the old name
     return df[["Product", "Total"]]
 ```
 
@@ -73,18 +75,21 @@ import driftmend as drm
 import pandas as pd
 
 
+# 1. Your function: it takes an Excel file and returns a table.
 def prepare(path):
-    df = pd.read_excel(path)
+    df = pd.read_excel(path)  # opens your Excel file
     # Put your transformations here.
-    return df
+    return df  # the final table
 
 
+# 2. drm runs your function and checks the result.
 result = drm.run(
     prepare,
     file="january.xlsx",  # your Excel file
     out="january_table.csv",  # the table that you want to create
 )
 
+# 3. Use the table only if drm created it.
 if result.ok:
     df = result.table  # your table, for an analysis, a chart or a database
 else:

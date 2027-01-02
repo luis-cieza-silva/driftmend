@@ -9,17 +9,20 @@ import driftmend as drm
 import pandas as pd
 
 
+# 1. Your function: it takes an Excel file and returns a table.
 def clean(path):
-    df = pd.read_excel(path, sheet_name="Sales")
-    return df[["Product", "Total"]]
+    df = pd.read_excel(path, sheet_name="Sales")  # opens the sheet "Sales"
+    return df[["Product", "Total"]]  # keeps two columns
 
 
+# 2. drm runs your function and checks the result.
 result = drm.run(clean, file="february.xlsx", out="table.csv")
 
+# 3. Use the table only if drm created it.
 if result.ok:
     print(result.table)
 else:
-    print(result)
+    print(result)  # what changed and how to fix it
 ```
 
 - **`result.ok`** says if the table can be trusted.
@@ -69,17 +72,18 @@ df = df[["Product", "Total"]]
 
 
 # After
-def clean(path):
+def clean(path):  # the path comes from outside
     df = pd.read_excel(path, sheet_name="Sales")
     df = df[["Product", "Total"]]
-    return df
+    return df  # returns the table
 ```
 
 And with a function that takes a DataFrame:
 
 ```python
 def clean(path):
-    return my_function(pd.read_excel(path, sheet_name="Sales"))
+    df = pd.read_excel(path, sheet_name="Sales")  # reads the file here
+    return my_function(df)  # and gives the DataFrame to your function
 ```
 
 ## What the function can use from outside
@@ -96,16 +100,20 @@ import driftmend as drm
 import pandas as pd
 
 
+# 1. Takes the Excel file and returns the table. It does not load anything.
 def clean(path):
     df = pd.read_excel(path, sheet_name="Sales")
     return df[["Product", "Total"]]
 
 
+# 2. The path of the Excel file comes from the command line.
 result = drm.run(clean, file=sys.argv[1], out="table.csv")
 
+# 3. If drm did not create the table, the program ends here.
 if not result.ok:
     sys.exit(str(result))  # it says why, and ends with an error
 
+# 4. Loads the table that was checked.
 with sqlite3.connect("store.db") as database:
     result.table.to_sql("sales", database, if_exists="replace", index=False)
 ```
